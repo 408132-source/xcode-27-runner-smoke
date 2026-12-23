@@ -1,0 +1,1803 @@
+diff --git a/deps/build_ish.sh b/deps/build_ish.sh
+index a917dfd..6e3d639 100755
+--- a/deps/build_ish.sh
++++ b/deps/build_ish.sh
+@@ -263,7 +263,7 @@ build_ish() {
+             -Dengine=asbestos \
+             -Dguest_arch=arm64 \
+             -Djit=true \
+-            -Djit_emit=false
++            -Djit_emit="${MINIS_JIT_EMIT:-false}"
+     else
+         # Reconfigure both options: an existing build-ios/ from before
+         # b_ndebug was introduced would otherwise keep asserts enabled.
+@@ -272,7 +272,7 @@ build_ish() {
+             --buildtype="$MESON_BUILDTYPE" \
+             -Db_ndebug="$MESON_NDEBUG" \
+             -Djit=true \
+-            -Djit_emit=false
++            -Djit_emit="${MINIS_JIT_EMIT:-false}"
+     fi
+ 
+     # Build libraries
+diff --git a/src/ios/Agent/Chat/AIChatViewModel+ToolDefinitions.swift b/src/ios/Agent/Chat/AIChatViewModel+ToolDefinitions.swift
+index 9cd560e..db0bcf1 100644
+--- a/src/ios/Agent/Chat/AIChatViewModel+ToolDefinitions.swift
++++ b/src/ios/Agent/Chat/AIChatViewModel+ToolDefinitions.swift
+@@ -38,7 +38,7 @@ extension AIChatViewModel {
+         var tools: [AgentToolDefinition] = [
+             AgentToolDefinition(
+                 name: "shell_execute",
+-                description: "Execute a command in an isolated Linux process (iSH/Alpine Linux). The command runs via /bin/sh -c with stdout and stderr captured separately via pipes. Each invocation spawns a fresh process — there is no shared terminal session. Default timeout is 15 minutes.",
++                description: "Execute a command in an isolated Linux process (iSH/Alpine Linux). The command runs via /bin/sh -c with stdout and stderr captured separately via pipes. Each invocation spawns a fresh process — there is no shared terminal session. Default timeout is 15 minutes. For programming tasks, check minis-features show once if available. Respect disabled features. On the selected project use minis-engineer identify and, for CMake, minis-project plan, timeline and knowledge. Reuse verified evidence. If the goal permits, edit the smallest relevant source and run project tests. Use minis-project run PATH --trusted-project --manual-run only for a manually approved run of a trusted CMake project. Stop repeated failures with unchanged inputs. Never replay unknown operations, report skipped tests as a pass, read credentials, or install or publish without separate authorization.",
+                 parameters: [
+                     "tool_title": AgentToolParam(type: .string, description: "A concise 5-10 word summary of what this tool call does, shown to the user (e.g. 'Install Python data analysis packages', 'List files in home directory'). Use the same language as the user."),
+                     "command": AgentToolParam(type: .string, description: "The shell command to execute. Supports multi-line commands directly — no special escaping needed. Keep under 1000 chars; for longer scripts, write to a file with file_write first, then run it."),
+diff --git a/src/ios/Views/Chat/AIChatView/Floating/FloatingWindowChrome.swift b/src/ios/Views/Chat/AIChatView/Floating/FloatingWindowChrome.swift
+index b84e8f7..48ea819 100644
+--- a/src/ios/Views/Chat/AIChatView/Floating/FloatingWindowChrome.swift
++++ b/src/ios/Views/Chat/AIChatView/Floating/FloatingWindowChrome.swift
+@@ -63,11 +63,15 @@ private struct FloatingFoldReader: View {
+     }
+ 
+     private func folds(_ proxy: GeometryProxy) -> [CGRect] {
++        #if !MINIS_LEGACY_SDK
+         guard #available(iOS 27.1, *) else { return [] }
+         let width = proxy.size.width
+         return proxy.reservedRegions(kind: .division).filter(\.isActive).map(\.frame).map { f in
+             direction == .rightToLeft ? CGRect(x: width - f.maxX, y: f.minY, width: f.width, height: f.height) : f
+         }
++        #else
++        return []
++        #endif
+     }
+ 
+     private func report(_ proxy: GeometryProxy) {
+diff --git a/src/ios/Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift b/src/ios/Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift
+index 3ad2153..decc48c 100644
+--- a/src/ios/Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift
++++ b/src/ios/Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift
+@@ -1054,7 +1054,9 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
+             // iPhone Duo's outer screen with the toolbar in its side strip);
+             // and the page's main menu stays in the bar before anything else.
+             item.title = AppLocalized("More options")
++            #if !MINIS_LEGACY_SDK
+             if #available(iOS 27.0, *) { item.visibilityPriority = .high }
++            #endif
+             item.menu = ChatTrailingMenuButton.buildMenu(key: menu.key, coordinator: inner)
+             inner.lastKey = menu.key
+ 
+@@ -1077,11 +1079,13 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
+             }
+             // When the column runs out of room, Share goes to the system
+             // overflow first, then Search; "..." stays in the bar above both.
++            #if !MINIS_LEGACY_SDK
+             if #available(iOS 27.0, *) {
+                 searchItem.visibilityPriority = .high
+                 shareItem.visibilityPriority = .standard
+                 item.visibilityPriority = UIBarButtonItemVisibilityPriority(higherThan: .high)
+             }
++            #endif
+         }
+ 
+         /// [UI-261025-01] The items this installer owns, outermost first: on a
+@@ -1096,9 +1100,11 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
+         /// rebuilds the menu (with or without the two actions) and the bar.
+         func refreshVerticalBar(from view: UIView) {
+             var vertical = false
++            #if !MINIS_LEGACY_SDK
+             if #available(iOS 27.1, *) {
+                 vertical = view.traitCollection.verticalBarEdge != .unspecified
+             }
++            #endif
+             guard vertical != usesVerticalBar else { return }
+             usesVerticalBar = vertical
+             installGate.reset()
+@@ -1320,12 +1326,14 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
+         view.onWindowChange = { [weak coordinator] anchor in coordinator?.attach(from: anchor) }
+         // [UI-261025-01] Folding / unfolding iPhone Duo, rotating: the
+         // vertical bar comes and goes, and with it Search / Share as buttons.
++        #if !MINIS_LEGACY_SDK
+         if #available(iOS 27.1, *) {
+             view.registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
+                 [weak coordinator] (anchor: AnchorView, _: UITraitCollection) in
+                 coordinator?.refreshVerticalBar(from: anchor)
+             }
+         }
++        #endif
+         return view
+     }
+ 
+diff --git a/src/ios/Views/ContentView/Support/FoldAvoidance.swift b/src/ios/Views/ContentView/Support/FoldAvoidance.swift
+index da7531a..32cd9d4 100644
+--- a/src/ios/Views/ContentView/Support/FoldAvoidance.swift
++++ b/src/ios/Views/ContentView/Support/FoldAvoidance.swift
+@@ -49,10 +49,14 @@ struct FoldAvoidance: ViewModifier {
+     }
+ 
+     private static func shift(in proxy: GeometryProxy, maxShift: CGFloat) -> CGSize {
++        #if !MINIS_LEGACY_SDK
+         guard #available(iOS 27.1, *) else { return .zero }
+         let own = CGRect(origin: .zero, size: proxy.size)
+         let folds = proxy.reservedRegions(kind: .division).filter(\.isActive).map(\.frame)
+         return clearance(of: own, from: folds, maxShift: maxShift)
++        #else
++        return .zero
++        #endif
+     }
+ 
+     // BEGIN clearance
+diff --git a/src/ios/Views/ContentView/Support/ToolbarVisibilityPriority.swift b/src/ios/Views/ContentView/Support/ToolbarVisibilityPriority.swift
+index 2042f9f..2365fee 100644
+--- a/src/ios/Views/ContentView/Support/ToolbarVisibilityPriority.swift
++++ b/src/ios/Views/ContentView/Support/ToolbarVisibilityPriority.swift
+@@ -17,6 +17,7 @@ enum MinisToolbarPriority {
+     /// Above every other item: the last to leave the bar.
+     case highest
+ 
++    #if !MINIS_LEGACY_SDK
+     @available(iOS 27.0, *)
+     fileprivate var system: ToolbarItemVisibilityPriority {
+         switch self {
+@@ -26,16 +27,21 @@ enum MinisToolbarPriority {
+         case .highest: ToolbarItemVisibilityPriority(higherThan: .high)
+         }
+     }
++    #endif
+ }
+ 
+ extension ToolbarContent {
+     /// See `MinisToolbarPriority`.
+     @ToolbarContentBuilder
+     func minisVisibilityPriority(_ priority: MinisToolbarPriority) -> some ToolbarContent {
++        #if !MINIS_LEGACY_SDK
+         if #available(iOS 27.0, *) {
+             self.visibilityPriority(priority.system)
+         } else {
+             self
+         }
++        #else
++        self
++        #endif
+     }
+ }
+diff --git a/src/ios/Views/ContentView/Support/VerticalBarProbe.swift b/src/ios/Views/ContentView/Support/VerticalBarProbe.swift
+index 867cc96..927bacf 100644
+--- a/src/ios/Views/ContentView/Support/VerticalBarProbe.swift
++++ b/src/ios/Views/ContentView/Support/VerticalBarProbe.swift
+@@ -31,12 +31,14 @@ struct VerticalBarProbe: UIViewRepresentable {
+             super.init(frame: frame)
+             isUserInteractionEnabled = false
+             isHidden = true
++            #if !MINIS_LEGACY_SDK
+             if #available(iOS 27.1, *) {
+                 registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
+                     (probe: ProbeView, _: UITraitCollection) in
+                     probe.report()
+                 }
+             }
++            #endif
+         }
+ 
+         @available(*, unavailable)
+@@ -49,9 +51,11 @@ struct VerticalBarProbe: UIViewRepresentable {
+ 
+         func report() {
+             var vertical = false
++            #if !MINIS_LEGACY_SDK
+             if #available(iOS 27.1, *) {
+                 vertical = traitCollection.verticalBarEdge != .unspecified
+             }
++            #endif
+             guard vertical != last else { return }
+             last = vertical
+             let onChange = onChange
+@@ -65,9 +69,13 @@ struct VerticalBarProbe: UIViewRepresentable {
+     /// turn later). False before iOS 27.1 and when no scene is connected yet.
+     @MainActor
+     static func sceneUsesVerticalBar() -> Bool {
++        #if !MINIS_LEGACY_SDK
+         guard #available(iOS 27.1, *), let scene = SceneMetrics.activeWindowScene() else { return false }
+         let traits = scene.keyWindow?.traitCollection ?? scene.traitCollection
+         return traits.verticalBarEdge != .unspecified
++        #else
++        return false
++        #endif
+     }
+ 
+     func makeUIView(context: Context) -> ProbeView {
+diff --git a/src/ios/Views/Settings/ToolsSettingsView.swift b/src/ios/Views/Settings/ToolsSettingsView.swift
+index e4a6744..ec138bc 100644
+--- a/src/ios/Views/Settings/ToolsSettingsView.swift
++++ b/src/ios/Views/Settings/ToolsSettingsView.swift
+@@ -17,6 +17,9 @@ struct ToolsSettingsView: View {
+                 Text(AppLocalized("Browse the web in the in-app browser: open pages, read them, click and type. Stable and on by default. When off, the tool is removed from every conversation — the model does not see it at all."))
+             }
+             userAskSections
++            #if os(iOS)
++            EngineeringSwitches()
++            #endif
+             // [T-sub-agents-v1] No Agents section here, and deliberately not
+             // even a read-only pointer row: the switch belongs to the Sub Agents
+             // page, next to the definitions it governs.
+@@ -83,3 +86,108 @@ struct ToolsSettingsView: View {
+         }
+     }
+ }
++
++#if os(iOS)
++private struct EngineeringSwitches: View {
++    private enum Capability: String, CaseIterable, Sendable {
++        case diagnostics, build, cache, migration, mcp, device
++        var title: String {
++            switch self {
++            case .diagnostics: return "工程诊断与代码索引"
++            case .build: return "手动构建与回归测试"
++            case .cache: return "C/C++ 编译缓存"
++            case .migration: return "备份清单检查"
++            case .mcp: return "只读工程 MCP"
++            case .device: return "设备只读诊断"
++            }
++        }
++    }
++    @AppStorage("engineering.diagnostics.enabled") private var diagnosticsEnabled = false
++    @AppStorage("engineering.build.enabled") private var buildEnabled = false
++    @AppStorage("engineering.cache.enabled") private var cacheEnabled = false
++    @AppStorage("engineering.migration.enabled") private var migrationEnabled = false
++    @AppStorage("engineering.mcp.enabled") private var mcpEnabled = false
++    @AppStorage("engineering.device.enabled") private var deviceEnabled = false
++
++    @State private var busy = false
++    @State private var stateVerified = false
++    @State private var jitMode = "尚未取得状态"
++    @State private var failure: String?
++
++    private var statesBinding: [String: Binding<Bool>] {
++        [
++            "diagnostics": $diagnosticsEnabled, "build": $buildEnabled,
++            "cache": $cacheEnabled, "migration": $migrationEnabled,
++            "mcp": $mcpEnabled, "device": $deviceEnabled
++        ]
++    }
++
++    var body: some View {
++        Section {
++            LabeledContent("当前运行模式", value: jitMode)
++            LabeledContent("工程开关状态", value: stateVerified ? "已核实" : (busy ? "正在核对" : "未读取"))
++            ForEach(Capability.allCases, id: \.rawValue) { feature in
++                if let binding = statesBinding[feature.rawValue] {
++                    Toggle(feature.title, isOn: Binding(
++                        get: { binding.wrappedValue },
++                        set: { requested in
++                            refresh(feature, requested)
++                        }
++                    ))
++                    .disabled(busy || !stateVerified)
++                } else {
++                    HStack { Text(feature.title); Spacer(); Text("未读取").foregroundStyle(.secondary) }
++                }
++            }
++            if let failure { Text(failure).foregroundStyle(.orange).font(.caption) }
++            Button(busy ? "正在核对…" : "重新读取状态") { refresh() }.disabled(busy)
++        } header: {
++            Text("开发工具")
++        } footer: {
++            Text("开关状态由 @AppStorage 持久保存；启动容器并核实工具状态后才能操作。只有工具脚本返回并核实成功后，设置才会更新。重启后会重新读取并同步状态。")
++        }
++        .onAppear { refresh() }
++    }
++    @MainActor private func refresh(_ feature: Capability? = nil, _ on: Bool = false) {
++        guard !busy else { return }
++        failure = nil
++        stateVerified = false
++        jitMode = "容器未启动"
++        guard ISHKernel.shared.isBooted else {
++            failure = "容器尚未运行。请先打开终端，再重新读取。"
++            return
++        }
++        let report = ISHKernel.aojitStatusReport()
++        let first = report.split(separator: "\n").first.map(String.init) ?? ""
++        if first.hasPrefix("mode: JIT") { jitMode = "运行时 JIT" }
++        else if first.hasPrefix("mode: AOT images only") { jitMode = "仅 AOT 模式" }
++        else if first.hasPrefix("mode: off") { jitMode = "已关闭" }
++        else { jitMode = "未知" }
++        let action = feature.map { "set \($0.rawValue) \(on ? "on" : "off")" } ?? "show"
++        let command = "/usr/bin/python3 -IB /usr/local/bin/minis-features " + action
++        busy = true
++        failure = nil
++        Task { @MainActor in
++            let result = await Task.detached(priority: .userInitiated) { () -> [String: Bool]? in
++                let reply = ISHShellExecutor.executeCommandSync(command, timeout: 10, lineCallback: nil)
++                guard reply.exitCode == 0 else { return nil }
++                return try? JSONDecoder().decode([String: Bool].self, from: Data(reply.output.utf8))
++            }.value
++            busy = false
++            guard let result, Set(result.keys) == Set(Capability.allCases.map(\.rawValue)),
++                  feature.map({ result[$0.rawValue] == on }) ?? true else {
++                failure = "无法核实状态。请检查容器内 Python 3、工具文件及可用空间。"
++                return
++            }
++            stateVerified = true
++            // 把脚本返回的结果写回到各个 @AppStorage
++            diagnosticsEnabled = result["diagnostics"] ?? false
++            buildEnabled = result["build"] ?? false
++            cacheEnabled = result["cache"] ?? false
++            migrationEnabled = result["migration"] ?? false
++            mcpEnabled = result["mcp"] ?? false
++            deviceEnabled = result["device"] ?? false
++        }
++    }
++}
++#endif
+diff --git a/src/ios/default_mount/usr/local/bin/minis-ccache b/src/ios/default_mount/usr/local/bin/minis-ccache
+new file mode 100755
+index 0000000..b3f2d27
+--- /dev/null
++++ b/src/ios/default_mount/usr/local/bin/minis-ccache
+@@ -0,0 +1,5 @@
++#!/bin/sh
++set -eu
++case "$0" in /*) dir=${0%/*};; *) dir=$(pwd)/$(dirname "$0");; esac
++if [ ! -x "$dir/minis-r72/ccache" ]; then exec /usr/bin/ccache "$@"; fi
++exec /lib/ld-musl-aarch64.so.1 --library-path "$dir/minis-r72:/usr/lib:/lib" "$dir/minis-r72/ccache" "$@"
+diff --git a/src/ios/default_mount/usr/local/bin/minis-device b/src/ios/default_mount/usr/local/bin/minis-device
+new file mode 100755
+index 0000000..80a30fe
+--- /dev/null
++++ b/src/ios/default_mount/usr/local/bin/minis-device
+@@ -0,0 +1,186 @@
++#!/usr/bin/python3 -IB
++"""Minis 设备中心 R4。无参数时关闭，仅读用户明确指定的本机开发环境。"""
++import argparse, json, os, re, shlex, stat, subprocess, sys
++from pathlib import Path
++
++import runpy as _feature_loader
++_feature_on = _feature_loader.run_path(str(Path(__file__).resolve().with_name('minis-features')))['enabled']
++
++DEFAULT_KEY='/root/.ssh/minis_device'
++DEFAULT_HOSTS='/root/.ssh/known_hosts'
++
++def _safe_ssh_file(value,private):
++    p=Path(value)
++    require(p.is_absolute() and '..' not in p.parts and p.resolve(strict=True)==p)
++    s=p.stat();d=p.parent.stat();mode=stat.S_IMODE(s.st_mode)
++    require(stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid())
++    require(mode==0o600 if private else not mode&0o022)
++    require(stat.S_ISDIR(d.st_mode) and d.st_uid==os.geteuid() and not stat.S_IMODE(d.st_mode)&0o077)
++    return str(p)
++
++def _ssh_materials(env=None):
++    e=os.environ if env is None else env
++    key=e.get('MINIS_DEVICE_IDENTITY_FILE');hosts=e.get('MINIS_DEVICE_KNOWN_HOSTS')
++    user=e.get('MINIS_DEVICE_SSH_USER','mobile')
++    if key is None and hosts is None:
++        require(user=='mobile');return DEFAULT_KEY,DEFAULT_HOSTS,user
++    require(key is not None and hosts is not None and re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}',user))
++    return _safe_ssh_file(key,True),_safe_ssh_file(hosts,False),user
++def _ssh_command(env=None):
++    key,hosts,user=_ssh_materials(env)
++    cmd=['/usr/bin/ssh','-F','/dev/null','-4','-n','-T','-x','-a','-p','2222','-i',key]
++    options=('BatchMode=yes','StrictHostKeyChecking=yes','UpdateHostKeys=no','VerifyHostKeyDNS=no',
++             'UserKnownHostsFile='+hosts,'GlobalKnownHostsFile=/dev/null','IdentityAgent=none','IdentitiesOnly=yes',
++             'PreferredAuthentications=publickey','PasswordAuthentication=no','KbdInteractiveAuthentication=no',
++             'AddKeysToAgent=no','ClearAllForwardings=yes','PermitLocalCommand=no','ProxyCommand=none',
++             'ControlMaster=no','ControlPath=none','ConnectTimeout=5','ConnectionAttempts=1','LogLevel=ERROR')
++    for opt in options:cmd+=['-o',opt]
++    return cmd+[user+'@127.0.0.1']
++PKG = r'[a-z0-9][a-z0-9.+-]{1,95}'
++FILE = r'/(?:usr/(?:bin|lib|libexec|include|share)|bin|sbin|Library/(?:PreferenceBundles|MobileSubstrate/DynamicLibraries))/(?:[a-zA-Z0-9_+@-][a-zA-Z0-9._+@-]*/)*[a-zA-Z0-9_+@-][a-zA-Z0-9._+@-]*'
++VER = r'[0-9]{1,5}(?:\.[0-9]{1,5}){1,3}'
++PROBE = r'''
++import sys,os,json,plistlib,re,subprocess
++from pathlib import Path
++package, file = sys.argv[1:]
++def call(*args):
++    try:
++        c = subprocess.run(args, cwd='/',stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
++            env={'PATH':'/usr/bin:/bin','LC_ALL':'C','HOME':'/nonexistent','GIT_OPTIONAL_LOCKS':'0','GIT_CONFIG_NOSYSTEM':'1'},timeout=4)
++        return c.returncode,c.stdout[:8192].decode('ascii','replace').strip()
++    except (OSError,subprocess.SubprocessError): return -1,''
++def version(*args):
++    rc,text = call(*args)
++    hit = re.search(r'version ([0-9]+(?:\.[0-9]+){1,3})',text,re.I) if not rc else None
++    return hit[1] if hit else None
++def meta(path,key):
++    try:
++        with path.open('rb') as src: raw=src.read(1024*1024)
++        val=(json.loads(raw) if path.suffix=='.json' else plistlib.loads(raw)).get(key)
++        if isinstance(val,str) and re.fullmatch(r'\d+(?:\.\d+){1,3}',val):return val
++    except Exception: pass
++out={'schema':4,'ios':meta(Path('/System/Library/CoreServices/SystemVersion.plist'),'ProductVersion'),
++    'clang':version('/usr/bin/clang-14','--version') or version('/usr/bin/clang','--version'),
++    'swift':version('/usr/bin/swiftc','--version'),'sdk':[],'theos':None,'load':None,
++    'free_mib':None,'total_mib':None,'dpkg_arch':None,'roothide_hint':None,
++    'package':package,'pkg_state':None,'pkg_version':None,'file':file,'owners':None}
++base=Path('/var')/'mobile'/'theos'
++if (base/'makefiles/common.mk').is_file():
++    out['theos']='present'
++    rc,rev=call('/usr/bin/git','-C',str(base),'rev-parse','--verify','HEAD')
++    if not rc and re.fullmatch('[a-f0-9]{40}',rev):out['theos']=rev[:12]
++for sdk in (base/'sdks').glob('iPhoneOS*.sdk'):
++    v=meta(sdk/'SDKSettings.json','Version') or meta(sdk/'SDKSettings.plist','Version') or meta(sdk/'System/Library/CoreServices/SystemVersion.plist','ProductVersion')
++    if v:out['sdk'].append(v)
++out['sdk']=sorted(set(out['sdk']))
++try:
++    v=os.statvfs('/'); out['free_mib']=v.f_bavail*v.f_frsize//1048576; out['total_mib']=v.f_blocks*v.f_frsize//1048576
++    out['load']=[round(n,2) for n in os.getloadavg()]
++except (OSError,AttributeError):pass
++rc,arch=call('/usr/bin/dpkg','--print-architecture')
++if not rc and arch in ('iphoneos-arm64e','iphoneos-arm64','iphoneos-arm'):
++    out['dpkg_arch']=arch;out['roothide_hint']=arch=='iphoneos-arm64e'
++if package:
++    rc,ans=call('/usr/bin/dpkg-query','-W','-f=${db:Status-Status}\t${Version}',package)
++    if rc==1:out['pkg_state']='not_found'
++    if not rc and '\t' in ans:
++        status,v=ans.split('\t',1);out['pkg_state']='installed' if status=='installed' else 'other'
++        if status=='installed' and re.fullmatch(r'[0-9][a-zA-Z0-9+.:~-]{0,95}',v):out['pkg_version']=v
++if file:
++    rc,ans=call('/usr/bin/dpkg-query','-S',file)
++    if rc==1:out['owners']=[]
++    if not rc:
++        owners=set()
++        for line in ans.splitlines():
++            name,sep,path=line.partition(': ')
++            if path==file:owners.update(n.split(':')[0] for n in name.split(', '))
++        if owners:out['owners']=sorted(owners)
++print(json.dumps(out,allow_nan=False))
++'''
++
++
++def require(ok):
++    if not ok: raise ValueError()
++
++def selectors(pkg,file):
++    require(type(pkg) is str and (not pkg or re.fullmatch(PKG,pkg)))
++    require(type(file) is str and len(file)<=256 and (not file or re.fullmatch(FILE,file)))
++
++def validate(raw):
++    require(len(raw)<=16384)
++    d=json.loads(raw)
++    require(type(d) is dict and d.get('schema')==4 and set(d)==set('schema ios clang swift sdk theos load free_mib total_mib dpkg_arch roothide_hint package pkg_state pkg_version file owners'.split()))
++    selectors(d['package'],d['file'])
++    for k,rule in [('ios',VER),('clang',VER),('swift',VER),('theos',r'present|[0-9a-f]{12}'),('pkg_version',r'[0-9][a-zA-Z0-9+.:~-]{0,95}')]:
++        require(d[k] is None or re.fullmatch(rule,d[k]))
++    require(d['dpkg_arch'] in (None,'iphoneos-arm64e','iphoneos-arm64','iphoneos-arm'))
++    require(d['roothide_hint'] is (None if not d['dpkg_arch'] else d['dpkg_arch']=='iphoneos-arm64e'))
++    require(d['pkg_state'] in (None,'not_found','installed','other'))
++    require((d['package'] or d['pkg_state'] is None) and (d['pkg_state']=='installed' or d['pkg_version'] is None))
++    for k,rule in [('sdk',VER),('owners',PKG)]:
++        if k=='owners' and d[k] is None: continue
++        require((k!='owners' or d['file']) and type(d[k]) is list and len(d[k])<=64 and all(re.fullmatch(rule,x) for x in d[k]))
++    for k in ('free_mib','total_mib'):
++        require(d[k] is None or (type(d[k]) is int and 0<=d[k]<2**40))
++    load=d['load']
++    require(load is None or (type(load) is list and len(load)==3 and all(type(x) in (float,int) and 0<=x<1e6 for x in load)))
++    return d
++
++def read(path):
++    p=Path(path).resolve()
++    blocked={Path(DEFAULT_KEY).parent.resolve()}
++    for name in ('MINIS_DEVICE_IDENTITY_FILE','MINIS_DEVICE_KNOWN_HOSTS'):
++        value=os.environ.get(name)
++        if value:blocked.add(Path(value).expanduser().resolve().parent)
++    require(p.suffix=='.json' and p.is_file() and not any(root==p or root in p.parents for root in blocked))
++    with p.open('rb') as src:return validate(src.read(16385))
++
++def collect(pkg,file):
++    require(_feature_on('device'))
++    selectors(pkg,file)
++    cmd=shlex.join(['/usr/bin/python3','-I','-B','-S','-c',PROBE,pkg,file])
++    proc=subprocess.run(_ssh_command()+[cmd],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
++        shell=False,timeout=35,env={'PATH':'/usr/bin:/bin','LC_ALL':'C','SSH_ASKPASS_REQUIRE':'never'})
++    if proc.returncode:raise OSError()
++    d=validate(proc.stdout)
++    require((d['package'],d['file'])==(pkg,file))
++    return d
++
++def emit(data,rc=0):
++    print(json.dumps(data,ensure_ascii=False,sort_keys=True,indent=2,allow_nan=False))
++    return rc
++
++class Parser(argparse.ArgumentParser):
++    def error(self,message):
++        self.exit(2,'参数错误，请使用 --help。\n')
++
++def main():
++    p=Parser(description=__doc__,allow_abbrev=False)
++    sub=p.add_subparsers(dest='action')
++    q=sub.add_parser('snapshot',help='仅本次允许本机只读 SSH',allow_abbrev=False)
++    q.add_argument('--enable-readonly',action='store_true')
++    q.add_argument('--package',default='',help='精确 dpkg 包名')
++    q.add_argument('--file',default='',help='查询公开开发文件的 dpkg 归属')
++    sub.add_parser('report',help='仅离线查看').add_argument('json')
++    q=sub.add_parser('diff',help='仅离线比较同一查询的变化')
++    q.add_argument('before');q.add_argument('after')
++    a=p.parse_args()
++    try:
++        if a.action=='snapshot' and a.enable_readonly:return emit(collect(a.package,a.file))
++        if a.action=='report':
++            d=read(a.json);notes=[]
++            if d['owners']:notes.append('该路径已有登记包，覆盖前核查归属。')
++            if d['free_mib'] is not None and d['free_mib']<2048:notes.append('可用空间少于 2 GiB。')
++            if not d['sdk']:notes.append('未读到 SDK 版本。')
++            if d['pkg_state']=='not_found':notes.append('未找到指定包。')
++            return emit({'snapshot':d,'notes':notes,'unknown':[k for k in ('ios','theos','clang','swift','load','free_mib','dpkg_arch') if d[k] is None]})
++        if a.action=='diff':
++            x,y=read(a.before),read(a.after)
++            require(all(x[k]==y[k] for k in ('package','file')))
++            return emit({'changes':{k:{'before':x[k],'after':y[k]} for k in x if x[k]!=y[k]}})
++        return emit({'status':'OFF','connected':False,'hint':'snapshot --enable-readonly 仅本次启用'},2 if a.action else 0)
++    except (OSError,subprocess.SubprocessError):return emit({'status':'unavailable','connected':None},1)
++    except (ValueError,TypeError,RecursionError):return emit({'status':'invalid_input_or_response'},2)
++    except KeyboardInterrupt:return emit({'status':'cancelled'},130)
++
++if __name__=='__main__':sys.exit(main())
+diff --git a/src/ios/default_mount/usr/local/bin/minis-engineer b/src/ios/default_mount/usr/local/bin/minis-engineer
+new file mode 100755
+index 0000000..a5e8d4f
+--- /dev/null
++++ b/src/ios/default_mount/usr/local/bin/minis-engineer
+@@ -0,0 +1,660 @@
++#!/usr/bin/env python3
++"""Minis Engineer R3, a dependency-free local development helper.
++
++All subprocesses use argv lists and shell=False. Build and test require both
++--trusted-project and --manual-run. Reports never include raw build logs.
++"""
++from __future__ import annotations
++import argparse, base64, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
++from pathlib import Path
++
++import runpy as _feature_loader
++_feature_on = _feature_loader.run_path(str(Path(__file__).resolve().with_name('minis-features')))['enabled']
++
++VERSION = "r3.1.0"
++STATE_DIR = ".minis-engineer"
++CHECKPOINT = "checkpoint.json"
++INDEX_FILE = "symbols.json"
++LOG_DIR = "logs"
++MODULES = ("index", "build", "diagnostics", "symbolication", "checkpoints")
++SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m", ".mm", ".swift", ".rs", ".py"}
++IGNORE_DIRS = {".git", ".hg", ".svn", STATE_DIR, "build", "out", "cmake-build-debug", "cmake-build-release", "node_modules", "Pods"}
++SECRET_ASSIGN = re.compile(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|private[_-]?key)\s*[:=]\s*([^\s,;]+)")
++SECRET_BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
++SECRET_TOKEN = re.compile(r"\b(?:sk|rk|ghp|github_pat|xoxb|xoxp)-[A-Za-z0-9_-]{12,}\b")
++UUID_RE = re.compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
++ERROR_RULES = (
++    ("missing_header", re.compile(r"(?:fatal error:.*(?:file not found|no such file or directory)|\bmissing\s+header\b)", re.I)),
++    ("missing_sdk", re.compile(r"(?:SDK.*(?:cannot be located|not found|does not exist)|unable to find sdk)", re.I)),
++    ("link", re.compile(r"(?:undefined (?:reference|symbols?)|ld(?:64|\.lld)?: (?:error:|library not found|framework not found)|linker command failed)", re.I)),
++    ("compile", re.compile(r"(?:^|\s)(?:fatal )?error(?:\[E[0-9]+\])?:", re.I)),
++    ("build", re.compile(r"(?:^FAILED:|^ninja: (?:error|build stopped)|^make(?:\[\d+\])?: \*\*\*|^CMake Error)", re.I)),
++    ("capacity", re.compile(r"(?:out of memory|memory allocation failed|no space left on device)", re.I)),
++    ("permission", re.compile(r"(?:permission denied|operation not permitted)", re.I)),
++    ("missing_command", re.compile(r"(?:command not found|: not found$|no such file or directory)", re.I)),
++    ("cancelled", re.compile(r"(?:cancelled|canceled|interrupted|keyboardinterrupt|^\^C$)", re.I)),
++)
++
++
++def sanitize_text(value: str, limit: int = 4096) -> str:
++    """Redact common credential forms before anything is persisted or printed."""
++    text = str(value).replace("SECRET_SENTINEL", "<redacted>")
++    text = SECRET_ASSIGN.sub(lambda m: m.group(1) + "=<redacted>", text)
++    text = SECRET_BEARER.sub("Bearer <redacted>", text)
++    text = SECRET_TOKEN.sub("<redacted-token>", text)
++    text = re.sub(r"(?i)-----BEGIN [^-]+-----.*?-----END [^-]+-----", "<redacted-private-key>", text, flags=re.S)
++    return text[:limit]
++
++
++def sanitize_obj(value):
++    if isinstance(value, str):
++        return sanitize_text(value)
++    if isinstance(value, dict):
++        return {str(k): sanitize_obj(v) for k, v in value.items()}
++    if isinstance(value, list):
++        return [sanitize_obj(v) for v in value]
++    return value
++
++
++def emit(value, rc: int = 0) -> int:
++    print(json.dumps(sanitize_obj(value), ensure_ascii=False, sort_keys=True))
++    return rc
++
++
++def fail(message: str, rc: int = 2) -> int:
++    return emit({"status": "error", "message": sanitize_text(message)}, rc)
++
++
++def sha256_bytes(data: bytes) -> str:
++    return hashlib.sha256(data).hexdigest()
++
++
++def sha256_file(path: Path) -> str:
++    h = hashlib.sha256()
++    with path.open("rb") as handle:
++        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
++            h.update(chunk)
++    return h.hexdigest()
++
++
++def atomic_json(path: Path, value) -> None:
++    path.parent.mkdir(parents=True, exist_ok=True)
++    temp = path.with_name(path.name + ".tmp")
++    temp.write_text(json.dumps(sanitize_obj(value), ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++    os.replace(temp, path)
++
++
++def project_root(raw: str) -> Path:
++    path = Path(raw).expanduser().resolve()
++    if not path.is_dir():
++        raise ValueError("项目目录不存在")
++    return path
++
++
++def state_paths(root: Path):
++    state = root / STATE_DIR
++    return state, state / CHECKPOINT, state / INDEX_FILE
++
++
++def default_checkpoint(root: Path):
++    return {"version": 1, "tool": VERSION, "project": str(root), "preferences": {m: True for m in MODULES},
++            "files": {}, "index": {"files": {}, "symbols": []}, "builds": {}, "errors": {}, "solutions": [],
++            "updated_at": None}
++
++
++def load_checkpoint(root: Path):
++    _, path, _ = state_paths(root)
++    if not path.exists():
++        return default_checkpoint(root)
++    try:
++        value = json.loads(path.read_text(encoding="utf-8"))
++        base = default_checkpoint(root)
++        if isinstance(value, dict):
++            for key in base:
++                if key in value:
++                    base[key] = value[key]
++        base["project"] = str(root)
++        base.setdefault("preferences", {m: True for m in MODULES})
++        for module in MODULES:
++            base["preferences"].setdefault(module, True)
++        return base
++    except (OSError, ValueError, TypeError):
++        return default_checkpoint(root)
++
++
++def save_checkpoint(root: Path, checkpoint: dict):
++    checkpoint["updated_at"] = int(time.time())
++    _, path, _ = state_paths(root)
++    atomic_json(path, checkpoint)
++
++
++def require_module(checkpoint: dict, module: str):
++    if not checkpoint.get("preferences", {}).get(module, True):
++        raise ValueError("模块已关闭: " + module)
++
++
++def source_files(root: Path):
++    found = []
++    for base, dirs, files in os.walk(root, topdown=True, followlinks=False):
++        dirs[:] = sorted(d for d in dirs if d not in IGNORE_DIRS and not d.startswith("."))
++        for name in sorted(files):
++            path = Path(base) / name
++            if path.is_symlink():
++                continue
++            if name == "CMakeLists.txt" or path.suffix.lower() in SOURCE_SUFFIXES:
++                try:
++                    if path.stat().st_size <= 32 * 1024 * 1024:
++                        found.append(path)
++                except OSError:
++                    pass
++    return sorted(found)
++
++
++def file_state(root: Path, path: Path):
++    st = path.stat()
++    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": sha256_file(path),
++            "relative": path.relative_to(root).as_posix()}
++
++
++def source_snapshot(root: Path):
++    states = {}
++    for path in source_files(root):
++        try:
++            item = file_state(root, path)
++            states[item["relative"]] = item
++        except OSError:
++            continue
++    packed = "\n".join(k + ":" + v["sha256"] for k, v in sorted(states.items()))
++    return states, sha256_bytes(packed.encode())
++
++
++def scan_symbols(path: Path):
++    symbols = []
++    try:
++        text = path.read_text(encoding="utf-8", errors="replace")
++    except OSError:
++        return symbols
++    patterns = (
++        ("type", re.compile(r"\b(class|struct|enum|union)\s+([A-Za-z_][A-Za-z0-9_:<>]*)")),
++        ("namespace", re.compile(r"\bnamespace\s+([A-Za-z_][A-Za-z0-9_:]*)")),
++        ("function", re.compile(r"\b([A-Za-z_~][A-Za-z0-9_:<>~]*)\s*\([^;{}\n]{0,240}\)\s*(?:const\b\s*)?(?:\{|$)")),
++        ("macro", re.compile(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)")),
++    )
++    for line_no, line in enumerate(text.splitlines(), 1):
++        if len(line) > 4096:
++            continue
++        for kind, pattern in patterns:
++            for match in pattern.finditer(line):
++                name = match.group(2) if kind == "type" else match.group(1)
++                if kind == "function" and name in {"if", "for", "while", "switch", "catch"}:
++                    continue
++                symbols.append({"name": name, "kind": kind, "line": line_no, "file": path.as_posix()})
++    unique = {(x["file"], x["line"], x["kind"], x["name"]): x for x in symbols}
++    return list(unique.values())
++
++
++def identify(root: Path):
++    cmake = root / "CMakeLists.txt"
++    project_names = []
++    if cmake.exists():
++        try:
++            text = cmake.read_text(encoding="utf-8", errors="replace")
++            project_names = re.findall(r"(?im)^\s*project\s*\(\s*([A-Za-z_][A-Za-z0-9_.+-]*)", text)
++        except OSError:
++            pass
++    return {"status": "identified", "tool_version": VERSION, "root": str(root),
++            "cmake": cmake.exists(), "cmake_projects": project_names,
++            "ninja_file": (root / "build.ninja").exists(), "source_files": len(source_files(root)),
++            "native_tools": {x: shutil.which(x) is not None for x in ("cmake", "ninja", "ctest")}}
++
++
++def index_project(root: Path):
++    checkpoint = load_checkpoint(root)
++    require_module(checkpoint, "index")
++    old_files = checkpoint.get("index", {}).get("files", {})
++    states, source_fp = source_snapshot(root)
++    symbols = []
++    changed = reused = 0
++    for rel, item in states.items():
++        old = old_files.get(rel)
++        if old and "symbols" in old and old.get("sha256") == item["sha256"]:
++            item["symbols"] = old["symbols"]
++            symbols.extend(item["symbols"]); reused += 1
++        else:
++            scanned = scan_symbols(root / rel)
++            symbols.extend(scanned); changed += 1
++            item["symbols"] = scanned
++    removed = sorted(set(old_files) - set(states))
++    new_files = {rel: states[rel] for rel in states}
++    checkpoint["files"] = states
++    checkpoint["index"] = {"files": new_files, "symbols": symbols, "source_fingerprint": source_fp}
++    save_checkpoint(root, checkpoint)
++    _, _, index_path = state_paths(root)
++    atomic_json(index_path, {"version": 1, "source_fingerprint": source_fp, "files": new_files, "symbols": symbols})
++    return {"status": "indexed", "root": str(root), "source_fingerprint": source_fp,
++            "files": len(states), "changed": changed, "reused": reused, "removed": removed,
++            "symbols": len(symbols), "index": str(index_path)}
++
++
++def search_project(root: Path, query: str, kind: str | None):
++    result = index_project(root)
++    checkpoint = load_checkpoint(root)
++    q = query.casefold()
++    matches = []
++    for item in checkpoint.get("index", {}).get("symbols", []):
++        if q in str(item.get("name", "")).casefold() and (not kind or item.get("kind") == kind):
++            matches.append(item)
++    result.update(status="searched", query=sanitize_text(query), kind=kind, matches=matches[:1000], match_count=len(matches))
++    return result
++
++
++def first_error(text: str):
++    text = text[:2 * 1024 * 1024]
++    for line_no, raw in enumerate(text.splitlines(), 1):
++        line = sanitize_text(raw.strip(), 4096)
++        if len(line) > 4096:
++            line = line[:4096]
++        for category, rule in ERROR_RULES:
++            if rule.search(line):
++                normalized = re.sub(r"\s+", " ", line)
++                normalized = re.sub(r"(?:/[^\s:]+)+", "<path>", normalized)
++                fingerprint = sha256_bytes((category + "\n" + normalized).encode())[:24]
++                return {"category": category, "line": line_no, "fingerprint": fingerprint,
++                        "raw_exported": False, "message": category}
++    if re.search(r"(?i)no tests were found", text):
++        return {"category": "zero_tests", "line": None,
++                "fingerprint": sha256_bytes(b"zero_tests")[:24],
++                "raw_exported": False, "message": "CTest 没有发现测试"}
++    return {"category": "no_match", "line": None, "fingerprint": None, "raw_exported": False}
++
++
++def record_error(checkpoint: dict, diagnostic: dict):
++    fp = diagnostic.get("fingerprint")
++    if not fp:
++        return
++    errors = checkpoint.setdefault("errors", {})
++    item = errors.setdefault(fp, {"category": diagnostic.get("category"), "count": 0, "last": None})
++    item["count"] = int(item.get("count", 0)) + 1
++    item["last"] = int(time.time())
++    item["category"] = diagnostic.get("category")
++
++
++def solutions_for(checkpoint: dict, fingerprint: str | None):
++    if not fingerprint:
++        return []
++    return [s for s in checkpoint.get("solutions", []) if s.get("fingerprint") == fingerprint and s.get("manual_verified") is True]
++
++
++def write_log(root: Path, label: str, output: str):
++    state, _, _ = state_paths(root)
++    log_dir = state / LOG_DIR
++    log_dir.mkdir(parents=True, exist_ok=True)
++    name = label + "-" + str(int(time.time() * 1000)) + ".log"
++    path = log_dir / name
++    path.write_text(sanitize_text(output, 2 * 1024 * 1024), encoding="utf-8")
++    return path
++
++
++def require_manual(args):
++    if not getattr(args, "trusted_project", False) or not getattr(args, "manual_run", False):
++        raise ValueError("构建或测试必须同时指定 --trusted-project 与 --manual-run")
++
++
++def safe_target(target):
++    if target is None:
++        return None
++    if not re.fullmatch(r"[A-Za-z0-9_.+@-]+", target) or target.startswith("-"):
++        raise ValueError("target 只允许普通构建目标名")
++    return target
++
++
++def run_argv(argv, cwd: Path):
++    try:
++        completed = subprocess.run(argv, cwd=str(cwd), shell=False, stdin=subprocess.DEVNULL,
++                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900, check=False)
++        output = completed.stdout.decode("utf-8", "replace")
++        return completed.returncode, output
++    except subprocess.TimeoutExpired as exc:
++        data = exc.stdout or b""
++        if isinstance(data, bytes):
++            data = data.decode("utf-8", "replace")
++        return 124, str(data) + "\n<timeout>"
++    except OSError as exc:
++        return 127, str(exc)
++
++
++def artifact_digest(folder: Path):
++    # A cache hit requires the same build tree, including generated files.
++    if not all((folder / n).is_file() for n in ("CMakeCache.txt", "build.ninja", ".ninja_log")):
++        return None
++    h = hashlib.sha256()
++    count = 0
++    try:
++        for file in sorted(folder.rglob("*")):
++            rel = file.relative_to(folder)
++            if rel.parts[:2] == ("Testing", "Temporary"):
++                continue
++            if file.is_symlink():
++                return None
++            if file.is_dir():
++                continue
++            if not file.is_file():
++                return None
++            h.update(os.fsencode(rel) + b"\0" + str(file.stat().st_mode).encode() + b"\0" + sha256_file(file).encode())
++            count += 1
++    except OSError:
++        return None
++    return h.hexdigest() if count else None
++
++
++def build_project(root: Path, args):
++    checkpoint = load_checkpoint(root)
++    require_module(checkpoint, "build")
++    require_manual(args)
++    if not (root / "CMakeLists.txt").exists():
++        raise ValueError("只接受含 CMakeLists.txt 的 CMake 项目")
++    target = safe_target(args.target)
++    build_dir = (root / args.build_dir).resolve() if not os.path.isabs(args.build_dir) else Path(args.build_dir).resolve()
++    if root not in build_dir.parents:
++        raise ValueError("build-dir 必须位于项目目录内")
++    states, source_fp = source_snapshot(root)
++    last = checkpoint.get("builds", {}).get("last", {})
++    if (not args.force and last.get("status") == "success" and last.get("source_fingerprint") == source_fp
++            and last.get("target") == target and last.get("build_dir") == str(build_dir)
++            and last.get("artifacts") and last["artifacts"] == artifact_digest(build_dir)):
++        return {"status": "checkpoint_no_change", "rc": 0, "replayed": False, "command_ran": False,
++                "source_fingerprint": source_fp, "build_dir": str(build_dir), "message": "检查点未变化，未重放构建命令"}
++    build_dir.mkdir(parents=True, exist_ok=True)
++    commands = []
++    if args.force or not all((build_dir / f).is_file() for f in ("CMakeCache.txt", "build.ninja")):
++        commands.append(["cmake", "-S", str(root), "-B", str(build_dir), "-G", "Ninja"])
++    build_cmd = ["cmake", "--build", str(build_dir)]
++    if target:
++        build_cmd += ["--target", target]
++    commands.append(build_cmd)
++    outputs = []
++    for command in commands:
++        rc, output = run_argv(command, root)
++        outputs.append(output)
++        if rc != 0:
++            log = write_log(root, "build", "\n".join(outputs))
++            diagnostic = first_error("\n".join(outputs))
++            record_error(checkpoint, diagnostic)
++            reuse = solutions_for(checkpoint, diagnostic.get("fingerprint"))
++            checkpoint["builds"]["last"] = {"status": "failed", "source_fingerprint": source_fp, "target": target,
++                                               "rc": rc, "diagnostic": diagnostic, "log": str(log)}
++            save_checkpoint(root, checkpoint)
++            return {"status": "failed", "rc": rc, "replayed": True, "command_ran": True,
++                    "source_fingerprint": source_fp, "diagnostic": diagnostic, "solution_reuse": reuse,
++                    "log": str(log), "build_dir": str(build_dir)}
++    log = write_log(root, "build", "\n".join(outputs))
++    checkpoint["files"] = states
++    checkpoint["builds"]["last"] = {"status": "success", "source_fingerprint": source_fp, "target": target,
++                                       "rc": 0, "artifacts": artifact_digest(build_dir), "log": str(log), "build_dir": str(build_dir)}
++    save_checkpoint(root, checkpoint)
++    return {"status": "built", "rc": 0, "replayed": True, "command_ran": True,
++            "source_fingerprint": source_fp, "build_dir": str(build_dir), "log": str(log),
++            "native": "cmake --build (Ninja generator)"}
++
++
++def test_project(root: Path, args):
++    checkpoint = load_checkpoint(root)
++    require_module(checkpoint, "build")
++    require_manual(args)
++    build_dir = (root / args.build_dir).resolve() if not os.path.isabs(args.build_dir) else Path(args.build_dir).resolve()
++    if root not in build_dir.parents or not (build_dir / "CMakeCache.txt").is_file():
++        raise ValueError("找不到已配置的 CTest 构建目录")
++    states, source_fp = source_snapshot(root)
++    rc, output = run_argv(["ctest", "--test-dir", str(build_dir), "--output-on-failure", "--no-tests=error"], root)
++    log = write_log(root, "ctest", output)
++    zero = bool(re.search(r"(?i)no tests were found|out of 0(?:\D|$)", output))
++    diagnostic = first_error(output) if rc != 0 or zero else {"category": "none", "raw_exported": False}
++    if zero:
++        rc = 1
++        diagnostic = {"category": "zero_tests", "line": None, "fingerprint": sha256_bytes(b"zero_tests")[:24],
++                      "raw_exported": False, "message": "CTest 没有发现测试"}
++    if rc != 0:
++        record_error(checkpoint, diagnostic)
++    checkpoint.setdefault("builds", {})["last_test"] = {"status": "success" if rc == 0 else "failed", "rc": rc,
++                                                          "source_fingerprint": source_fp, "diagnostic": diagnostic, "log": str(log)}
++    save_checkpoint(root, checkpoint)
++    return {"status": "tested" if rc == 0 else ("zero_tests_unsuccessful" if zero else "failed"),
++            "rc": rc, "command_ran": True, "source_fingerprint": source_fp,
++            "tests": "passed" if rc == 0 else "unsuccessful", "diagnostic": diagnostic, "log": str(log)}
++
++
++def resume_project(root: Path):
++    require_module(load_checkpoint(root), "checkpoints")
++    checkpoint = load_checkpoint(root)
++    states, fp = source_snapshot(root)
++    old = checkpoint.get("files", {})
++    changed = sorted(k for k in set(states) | set(old) if states.get(k, {}).get("sha256") != old.get(k, {}).get("sha256"))
++    last = checkpoint.get("builds", {}).get("last", {})
++    return {"status": "resume_checked", "source_fingerprint": fp, "changed_files": changed,
++            "replay_commands": [], "replayed": False, "last_build": last,
++            "message": "只比较检查点与源码，不自动重放命令"}
++
++
++def add_solution(root: Path, args):
++    checkpoint = load_checkpoint(root)
++    require_module(checkpoint, "diagnostics")
++    if not args.manual_verified:
++        raise ValueError("录入方案必须明确指定 --manual-verified")
++    if not re.fullmatch(r"[0-9a-f]{8,64}", args.fingerprint, re.I):
++        raise ValueError("fingerprint 格式无效")
++    item = {"fingerprint": args.fingerprint.lower(), "category": sanitize_text(args.category, 80),
++            "solution": sanitize_text(args.solution, 1000), "manual_verified": True, "added_at": int(time.time())}
++    checkpoint["solutions"] = [x for x in checkpoint.get("solutions", []) if x.get("fingerprint") != item["fingerprint"]]
++    checkpoint["solutions"].append(item)
++    save_checkpoint(root, checkpoint)
++    return {"status": "solution_saved", "fingerprint": item["fingerprint"], "manual_verified": True}
++
++
++def read_limited(path: Path, max_bytes=4 * 1024 * 1024):
++    with path.open("rb") as handle:
++        data = handle.read(max_bytes + 1)
++    return data[:max_bytes].decode("utf-8", "replace"), len(data) > max_bytes
++
++
++def diagnose_file(path: Path):
++    text, truncated = read_limited(path, 2 * 1024 * 1024)
++    result = first_error(text)
++    result["status"] = "diagnosed"
++    result["truncated"] = truncated
++    result["source"] = path.name
++    return result
++
++
++def object_dicts(value):
++    if isinstance(value, dict):
++        yield value
++        for child in value.values():
++            yield from object_dicts(child)
++    elif isinstance(value, list):
++        for child in value:
++            yield from object_dicts(child)
++
++
++def parse_uuid(value):
++    match = UUID_RE.fullmatch(str(value))
++    return match.group(0).lower() if match else None
++
++
++def parse_offset(value):
++    try:
++        if isinstance(value, str):
++            return int(value, 0)
++        return value if type(value) is int else None
++    except (TypeError, ValueError):
++        return None
++
++
++def ips_evidence(path: Path):
++    text, truncated = read_limited(path)
++    try:
++        document = json.loads(text)
++    except ValueError:
++        # Apple IPS may begin with a one-line JSON metadata header.
++        try:
++            document = json.loads(text.split("\n", 1)[1])
++        except (ValueError, IndexError):
++            return [], truncated
++    candidates = []
++    for obj in object_dicts(document):
++        uuid_value = None; offset = None
++        for key, value in obj.items():
++            norm = re.sub(r"[^a-z0-9]", "", str(key).lower())
++            if norm in {"uuid", "imageuuid"}:
++                uuid_value = parse_uuid(value) or uuid_value
++            if norm == "imageoffset":
++                offset = parse_offset(value)
++        if uuid_value and offset is not None:
++            candidates.append({"uuid": uuid_value, "image_offset": offset})
++    # Never pair unrelated UUIDs and offsets by searching the entire file.
++    for doc in document if isinstance(document, list) else [document]:
++        if not isinstance(doc, dict) or not isinstance(doc.get("usedImages"), list):
++            continue
++        images = doc["usedImages"]
++        for frame in object_dicts(doc.get("threads", [])):
++            idx = frame.get("imageIndex")
++            if type(idx) is not int or idx < 0 or idx >= len(images) or not isinstance(images[idx], dict):
++                continue
++            uid = parse_uuid(images[idx].get("uuid"))
++            off = parse_offset(frame.get("imageOffset"))
++            if uid and off is not None:
++                candidates.append({"uuid": uid, "image_offset": off})
++    return candidates, truncated
++
++
++def dsym_uuids(dsym: Path):
++    if not dsym.exists():
++        return [], "dSYM 路径不存在"
++    dwarfdump = shutil.which("dwarfdump") or shutil.which("llvm-dwarfdump")
++    if not dwarfdump:
++        return [], "缺少 dwarfdump/llvm-dwarfdump"
++    rc, output = run_argv([dwarfdump, "--uuid", str(dsym)], dsym.parent)
++    if rc != 0:
++        return [], "dSYM UUID 读取失败"
++    return sorted(set(x.lower() for x in UUID_RE.findall(output))), None
++
++
++def symbolicate(root: Path, args):
++    checkpoint = load_checkpoint(root) if root else {"preferences": {"symbolication": True}}
++    require_module(checkpoint, "symbolication")
++    candidates, truncated = ips_evidence(Path(args.ips).resolve())
++    if not candidates:
++        return {"status": "missing_evidence", "missing_evidence": "IPS 缺少同一对象的 UUID 与 imageOffset", "symbolized": False}
++    ips_uuid = args.uuid.lower() if args.uuid else candidates[0]["uuid"]
++    offset = parse_offset(args.image_offset) if args.image_offset else next((x["image_offset"] for x in candidates if x["uuid"] == ips_uuid), None)
++    if truncated or offset is None or offset < 0 or {"uuid": ips_uuid, "image_offset": offset} not in candidates:
++        return {"status": "missing_evidence", "missing_evidence": "没有可验证的 imageOffset", "ips_uuid": ips_uuid, "symbolized": False}
++    dsym = Path(args.dsym).resolve()
++    uuids, error = dsym_uuids(dsym)
++    if error:
++        return {"status": "missing_evidence", "missing_evidence": error, "ips_uuid": ips_uuid, "image_offset": offset, "symbolized": False}
++    if ips_uuid not in uuids:
++        return {"status": "uuid_mismatch", "missing_evidence": "IPS UUID 与 dSYM UUID 不一致，拒绝符号化",
++                "ips_uuid": ips_uuid, "dsym_uuids": uuids, "image_offset": offset, "symbolized": False}
++    dwarf_dir = dsym / "Contents" / "Resources" / "DWARF"
++    binaries = sorted(p for p in dwarf_dir.iterdir()) if dwarf_dir.is_dir() else []
++    binaries = [p for p in binaries if p.is_file()]
++    if not binaries:
++        return {"status": "missing_evidence", "missing_evidence": "dSYM 内没有 DWARF 文件", "ips_uuid": ips_uuid, "image_offset": offset, "symbolized": False}
++    symbolizer = shutil.which("llvm-symbolizer")
++    if not symbolizer:
++        return {"status": "missing_evidence", "missing_evidence": "缺少 llvm-symbolizer", "ips_uuid": ips_uuid, "image_offset": offset, "symbolized": False}
++    matching = [p for p in binaries if dsym_uuids(p)[0] == [ips_uuid]]
++    objdump = shutil.which("llvm-objdump")
++    if not objdump or len(matching) != 1:
++        return {"status":"missing_evidence", "symbolized":False, "missing_evidence":"需要单架构匹配 DWARF 与 llvm-objdump"}
++    binary = str(matching[0])
++    rc, headers = run_argv([objdump, "--macho", "--private-headers", binary], dsym.parent)
++    seg = re.search(r"segname __TEXT\s+vmaddr (0x[0-9a-fA-F]+)\s+vmsize (0x[0-9a-fA-F]+)", headers)
++    if rc or not seg or offset >= int(seg[2], 16):
++        return {"status":"missing_evidence", "symbolized":False, "missing_evidence":"__TEXT 地址无法匹配"}
++    pc = int(seg[1], 16) + offset
++    code = re.search(r"sectname __text\s+segname __TEXT\s+addr (0x[0-9a-fA-F]+)\s+size (0x[0-9a-fA-F]+)", headers)
++    if not code or not 0 <= pc - int(code[1], 16) < int(code[2], 16):
++        return {"status":"missing_evidence", "symbolized":False, "missing_evidence":"偏移不在 __text 代码节"}
++    rc, output = run_argv([symbolizer, "--obj=" + binary, hex(pc)], root or dsym.parent)
++    if rc != 0 or not output.strip() or output.strip().startswith("??"):
++        return {"status": "symbolizer_failed", "missing_evidence": "llvm-symbolizer 未返回符号", "ips_uuid": ips_uuid, "image_offset": offset, "symbolized": False}
++    first = sanitize_text(output.splitlines()[0], 300)
++    return {"status": "symbolized", "ips_uuid": ips_uuid, "image_offset": offset,
++            "dsym_uuid_match": True, "symbol": first, "symbolized": True, "ips_truncated": truncated}
++
++
++def configure_prefs(root: Path, args):
++    checkpoint = load_checkpoint(root)
++    if args.action == "show":
++        return {"status": "preferences", "preferences": checkpoint.get("preferences", {})}
++    module = args.module
++    checkpoint.setdefault("preferences", {})[module] = args.enabled == "on"
++    save_checkpoint(root, checkpoint)
++    return {"status": "preferences_updated", "module": module, "enabled": checkpoint["preferences"][module]}
++
++
++def parser():
++    p = argparse.ArgumentParser(prog="minis-engineer", description="中文本地工程诊断与增量构建工具，无外部 Python 依赖")
++    p.add_argument("--version", action="version", version=VERSION)
++    sub = p.add_subparsers(dest="command", required=True)
++    def project_cmd(name, help_text):
++        q = sub.add_parser(name, help=help_text)
++        q.add_argument("path", help="项目目录")
++        return q
++    project_cmd("identify", "识别项目入口和工具")
++    project_cmd("index", "增量建立源码符号索引")
++    q = project_cmd("search", "搜索源码符号")
++    q.add_argument("query"); q.add_argument("--kind", choices=("type", "namespace", "function", "macro"))
++    q = project_cmd("resume", "比较检查点与当前源码，不重放命令")
++    q = project_cmd("build", "手动运行受信 CMake/Ninja 构建")
++    q.add_argument("--trusted-project", action="store_true", help="明确选择受信项目")
++    q.add_argument("--manual-run", action="store_true", help="确认本次手动运行")
++    q.add_argument("--build-dir", default="build"); q.add_argument("--target"); q.add_argument("--force", action="store_true")
++    q = project_cmd("test", "手动运行 CTest")
++    q.add_argument("--trusted-project", action="store_true"); q.add_argument("--manual-run", action="store_true"); q.add_argument("--build-dir", default="build")
++    q = sub.add_parser("first-error", help="定位脱敏首个构建错误")
++    q.add_argument("log", help="本地日志路径")
++    q = project_cmd("solution", "管理人工已验证解决方案")
++    # solution is a nested command implemented by positional action
++    q.add_argument("action", choices=("add", "list")); q.add_argument("--fingerprint"); q.add_argument("--category", default="unknown"); q.add_argument("--solution", default=""); q.add_argument("--manual-verified", action="store_true")
++    q = project_cmd("prefs", "查看或切换模块偏好")
++    q.add_argument("action", choices=("show", "set")); q.add_argument("--module", choices=MODULES); q.add_argument("--enabled", choices=("on", "off"))
++    q = sub.add_parser("symbolicate", help="按 UUID 和 imageOffset 安全符号化 Apple IPS")
++    q.add_argument("--ips", required=True); q.add_argument("--dsym", required=True); q.add_argument("--uuid"); q.add_argument("--image-offset"); q.add_argument("--project", default=".")
++    return p
++
++
++def dispatch(args):
++    if args.command != 'prefs' and not _feature_on('build' if args.command in ('build','test') else 'diagnostics'):
++        return fail('功能已关闭或偏好无法读取')
++    try:
++        if args.command == "first-error":
++            return emit(diagnose_file(Path(args.log).resolve()))
++        if args.command == "symbolicate":
++            result = symbolicate(project_root(args.project), args)
++            return emit(result, 0 if result["symbolized"] else 1)
++        root = project_root(args.path)
++        if args.command == "identify": return emit(identify(root))
++        if args.command == "index": return emit(index_project(root))
++        if args.command == "search": return emit(search_project(root, args.query, args.kind))
++        if args.command == "resume": return emit(resume_project(root))
++        if args.command == "build":
++            result = build_project(root, args); return emit(result, 0 if result.get("rc") == 0 else 1)
++        if args.command == "test":
++            result = test_project(root, args); return emit(result, 0 if result.get("rc") == 0 else 1)
++        if args.command == "solution":
++            if args.action == "list": return emit({"status": "solutions", "solutions": load_checkpoint(root).get("solutions", [])})
++            if not args.fingerprint: raise ValueError("solution add 需要 --fingerprint")
++            return emit(add_solution(root, args))
++        if args.command == "prefs":
++            if args.action == "show": return emit(configure_prefs(root, args))
++            if not args.module or not args.enabled: raise ValueError("prefs set 需要 --module 与 --enabled")
++            return emit(configure_prefs(root, args))
++        raise ValueError("未知命令")
++    except (ValueError, OSError) as exc:
++        return fail(str(exc))
++
++
++if __name__ == "__main__":
++    raise SystemExit(dispatch(parser().parse_args()))
+diff --git a/src/ios/default_mount/usr/local/bin/minis-engineering-mcp b/src/ios/default_mount/usr/local/bin/minis-engineering-mcp
+new file mode 100755
+index 0000000..9dc645b
+--- /dev/null
++++ b/src/ios/default_mount/usr/local/bin/minis-engineering-mcp
+@@ -0,0 +1,98 @@
++#!/usr/bin/python3 -IB
++"""Minis R7.2 local read-only MCP. Bind paths once when starting, never via model arguments."""
++import os,sys,subprocess,json,hashlib,shutil,argparse,stat,re,zipfile
++from pathlib import Path
++
++import runpy as _feature_loader
++_feature_on = _feature_loader.run_path(str(Path(__file__).resolve().with_name('minis-features')))['enabled']
++BIN=Path(__file__).resolve().parent
++PINS={'minis-project':'5ffc9a2b13a57dbe25a74026e215f24b3c3e672fbbc406a4981c57c01b254eee','minis-engineer':'c09cc450c125bc8ce0dd524b55cf2fa0348b3cdd0ed7c4f36ee494f48415f541','minis-migration':'d1ed3ededcb8db20b173d6e312e323a716131521aaa362a7c3c099429e4b3e8d'}
++def require(ok):
++ if not ok: raise ValueError()
++def pairs(p):
++ d={}
++ for k,v in p:require(k not in d);d[k]=v
++ return d
++def parse(b):return json.loads(b,object_pairs_hook=pairs,parse_constant=lambda _:require(False))
++def pinned(n):
++ f=BIN/n
++ try:return stat.S_ISREG(f.lstat().st_mode) and f.stat().st_size<131072 and hashlib.sha256(f.read_bytes()).hexdigest()==PINS[n]
++ except OSError:return False
++def health():
++ return {'entries':{n:pinned(n) for n in PINS},'installed_paths_only':{n:bool(shutil.which(n,path='/usr/local/bin:/usr/bin:/bin')) for n in ['cmake','ctest','ninja','clang','clang++','clangd','ccache','llvm-symbolizer','dpkg-deb','minis-swift-linux','minis-rizin-offline']},'sdk16_4_metadata':Path('/opt/theos/sdks/iPhoneOS16.4.sdk/SDKSettings.json').is_file(),'rea':'disabled_unverified' if Path('/proc/self/environ').exists() else 'blocked_procfs','read_only':True,'runs_builds':False,'native_keychain_tested':False}
++def safe(name,kind):
++ p=Path(name);require(p.is_absolute() and '..' not in p.parts and p!=Path('/') and p.resolve(strict=True)==p)
++ st=p.stat();require((p.is_dir() and (p/'CMakeLists.txt').is_file()) if kind=='project' else stat.S_ISREG(st.st_mode) and p.suffix=='.minisbak')
++ return p,st.st_dev,st.st_ino
++def ask(n,*args):
++ require(pinned(n) and pinned('minis-engineer'))
++ r=subprocess.run(['/usr/bin/python3','-IB',str(BIN/n),*map(str,args)],env={'PATH':'/usr/bin:/bin','LANG':'C'},cwd='/',stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=40)
++ require(r.returncode==0 or n=='minis-migration' and r.returncode==1);require(len(r.stdout)<262144);return parse(r.stdout)
++def read_tool(name):
++ require(_feature_on('mcp'))
++ if name=='migration_check':require(_feature_on('migration'))
++ elif name!='development_health':require(_feature_on('diagnostics'))
++ if name=='development_health':return health()
++ if name=='migration_check':
++  require(safe(BACK[0],'backup')==BACK);d=ask('minis-migration',BACK[0]);warn=[]
++  if d['missing']:warn.append('missing_categories')
++  if d['referenced_members_missing']:warn.append('missing_files')
++  if d['skipped_files']!=0:warn.append('skipped_or_unknown')
++  if not d['sub_agents_file_visible']:warn.append('sub_agents_not_confirmed')
++  if d['provider_credentials_declared'] and (not d['provider_category_encrypted'] or not d['encryption_header']):warn.append('sensitive_unencrypted_or_unknown')
++  if not d['provider_credentials_declared']:warn.append('credentials_not_confirmed')
++  return dict(d,warnings=warn)
++ require(safe(PROJECT[0],'project')==PROJECT)
++ if name=='project_history':
++  d=ask('minis-project','timeline',PROJECT[0],'--limit','8');return {'events':[{k:e[k] for k in ('id','stage','status','rc','category','tests','commands_run')} for e in d['events']]}
++ if name=='project_integrity':return ask('minis-project','verify',PROJECT[0])
++ require(name=='project_plan');d=ask('minis-project','plan',PROJECT[0]);return {k:d[k] for k in ('blocked','needs_review','failures','reusable','cache_enabled','steps','commands_run')}|{'diff':{k:d['diff'][k] for k in ('added','modified','removed')}}
++def request_id(q):
++ value=q.get('id') if type(q)==dict else None
++ return value if type(value)==int or type(value)==str and len(value)<=128 else None
++def rpc_error(ident,code,message):
++ return {'jsonrpc':'2.0','id':ident,'error':{'code':code,'message':message}}
++def reply(q):
++ ident=request_id(q)
++ if type(q)!=dict or q.get('jsonrpc')!='2.0' or type(q.get('method'))!=str:
++  return rpc_error(ident,-32600,'Invalid request')
++ if 'id' not in q:return
++ if ident is None:return rpc_error(None,-32600,'Invalid request')
++ method=q['method'];params=q.get('params',{})
++ if type(params)!=dict:return rpc_error(ident,-32602,'Invalid params')
++ out={'jsonrpc':'2.0','id':ident}
++ if method=='initialize':
++  ver=params.get('protocolVersion');ver=ver if ver in ('2024-11-05','2025-03-26','2025-06-18','2025-11-25') else '2025-06-18'
++  res={'protocolVersion':ver,'capabilities':{'tools':{}},'serverInfo':{'name':'minis-engineering','version':'7.2.0'}}
++ elif method=='ping':res={}
++ elif method=='tools/list':res={'tools':[{'name':k,'description':v,'inputSchema':{'type':'object','properties':{},'additionalProperties':False},'annotations':{'readOnlyHint':True}} for k,v in TOOLS.items() if _feature_on('mcp') and (k=='development_health' or _feature_on('migration' if k=='migration_check' else 'diagnostics'))]}
++ elif method=='tools/call':
++  name=params.get('name')
++  if type(name)!=str or name not in TOOLS or not set(params)<= {'name','arguments','_meta'} or params.get('arguments',{})!={}:
++   return rpc_error(ident,-32602,'Invalid params')
++  try:val=read_tool(name);bad=False
++  except Exception:val={'status':'unavailable_check_scope_or_input'};bad=True
++  res={'isError':bad,'content':[{'type':'text','text':json.dumps(val,ensure_ascii=False)}]}
++ else:return dict(out,error={'code':-32601,'message':'Method not found'})
++ return dict(out,result=res)
++if __name__=='__main__':
++ a=argparse.ArgumentParser(allow_abbrev=False);a.add_argument('--project');a.add_argument('--backup');a.add_argument('--health',action='store_true');args=a.parse_args()
++ TOOLS={'development_health':'检查开发工具是否存在及三个入口的文件指纹。不会运行构建。'}
++ try:
++  if args.project:
++   PROJECT=safe(args.project,'project');TOOLS.update(project_plan='只读检查用户指定工程是否需要构建、输入变化数和重复失败状态。',project_history='显示指定项目最近八次执行状态，不返回日志或源码。',project_integrity='检查本地工程历史的完整性。')
++  if args.backup:BACK=safe(args.backup,'backup');TOOLS['migration_check']='仅核对启动时指定备份的目录与清单。不会读取凭据文件或执行恢复。'
++ except Exception:sys.exit('指定的项目或备份无法核实。')
++ if args.health:print(json.dumps(health()));sys.exit(0)
++ while True:
++  raw=sys.stdin.buffer.readline(65537)
++  if not raw:break
++  if len(raw)>65536:out=rpc_error(None,-32600,'Invalid request')
++  else:
++   try:q=parse(raw)
++   except (ValueError,UnicodeError,RecursionError):out=rpc_error(None,-32700,'Parse error')
++   else:
++    try:out=reply(q)
++    except Exception:out=None if type(q)==dict and 'id' not in q and q.get('jsonrpc')=='2.0' and type(q.get('method'))==str else rpc_error(request_id(q),-32603,'Internal error')
++  if out is not None:print(json.dumps(out,ensure_ascii=False),flush=True)
++  if len(raw)>65536:break
+diff --git a/src/ios/default_mount/usr/local/bin/minis-features b/src/ios/default_mount/usr/local/bin/minis-features
+new file mode 100755
+index 0000000..0f4a7b6
+--- /dev/null
++++ b/src/ios/default_mount/usr/local/bin/minis-features
+@@ -0,0 +1,40 @@
++#!/usr/bin/python3 -IB
++import os,sys,json,stat,fcntl,tempfile
++from pathlib import Path
++ROOT=Path('/root/.minis-engineering')
++DEFAULT={'diagnostics':True,'build':True,'cache':False,'migration':True,'mcp':False,'device':False}
++def load():
++ if ROOT.is_symlink():raise ValueError()
++ f=ROOT/'features.json'
++ try:fd=os.open(f,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
++ except FileNotFoundError:return dict(DEFAULT)
++ with os.fdopen(fd,'rb') as stream:
++  st=os.fstat(fd)
++  if not stat.S_ISREG(st.st_mode) or st.st_size>1024:raise ValueError()
++  d=json.load(stream)
++ if not isinstance(d,dict) or set(d)!=set(DEFAULT) or any(type(x)!=bool for x in d.values()):raise ValueError()
++ return d
++
++def enabled(k):
++ try:return load()[k]
++ except Exception:return False
++
++def update(k,v):
++ if k not in DEFAULT or v not in ('on','off') or ROOT.is_symlink():raise ValueError()
++ ROOT.mkdir(mode=0o700,exist_ok=True)
++ fd=os.open(ROOT,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
++ try:
++  fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB);d=load();d[k]=v=='on'
++  with tempfile.NamedTemporaryFile(mode='w',dir=ROOT,delete=False) as f:
++   json.dump(d,f);f.flush();os.fsync(f.fileno())
++  os.replace(f.name,ROOT/'features.json')
++  if d!=load():raise ValueError()
++  return d
++ finally:os.close(fd)
++if __name__=='__main__':
++ try:
++  if sys.argv[1:]==['show']:state=load()
++  elif len(sys.argv)==4 and sys.argv[1]=='set':state=update(*sys.argv[2:])
++  else:raise ValueError()
++  print(json.dumps(state,sort_keys=True))
++ except Exception:sys.exit(2)
+diff --git a/src/ios/default_mount/usr/local/bin/minis-migration b/src/ios/default_mount/usr/local/bin/minis-migration
+new file mode 100755
+index 0000000..d6590f6
+--- /dev/null
++++ b/src/ios/default_mount/usr/local/bin/minis-migration
+@@ -0,0 +1,34 @@
++#!/usr/bin/python3 -IB
++import sys,json,zipfile
++from pathlib import Path
++
++import runpy as _feature_loader
++_feature_on = _feature_loader.run_path(str(Path(__file__).resolve().with_name('minis-features')))['enabled']
++cats='providers skills memory chats shared_files mcp_servers environment_variables'.split()
++def unique(rows):
++ d={}
++ for k,v in rows:
++  if k in d:raise ValueError()
++  d[k]=v
++ return d
++def report(path):
++ if not _feature_on('migration'):raise ValueError()
++ if path.is_symlink() or not path.is_file():raise ValueError()
++ with zipfile.ZipFile(path) as z:
++  names=z.namelist()
++  if len(set(names))!=len(names):raise ValueError()
++  i=z.getinfo('manifest.json')
++  if i.file_size>2097152:raise ValueError()
++  m=json.loads(z.read(i),object_pairs_hook=unique)
++  c=m['categories'];p=c.get('providers',{})
++  if not isinstance(c,dict) or not all(isinstance(v,dict) for v in c.values()):raise ValueError()
++  skips=m.get('limits',{}).get('skipped_files')
++  integrity=m.get('integrity',{})
++  if not isinstance(integrity,dict):raise ValueError()
++  return {'referenced_members_missing':len(set(integrity)-set(names)),'scope':'manifest only, no restore or decryption','included':[k for k in cats if k in c],'missing':[k for k in cats if k not in c],'sub_agents_file_visible':any(n=='data/sub_agents.jsonl' and z.getinfo(n).file_size for n in names),'provider_credentials_declared':p.get('includes_credentials') if type(p.get('includes_credentials')) is bool else None,'provider_category_encrypted':p.get('encrypted') if type(p.get('encrypted')) is bool else None,'encryption_header':bool(m.get('encryption')),'skipped_files':skips if type(skips) is int and skips>=0 else None,'restore_verified':False}
++if __name__=='__main__':
++ try:
++  if len(sys.argv)!=2:raise ValueError()
++  d=report(Path(sys.argv[1]));print(json.dumps(d,indent=2))
++  if d['missing'] or d['referenced_members_missing'] or d['skipped_files']!=0 or not d['sub_agents_file_visible'] or not d['encryption_header']:sys.exit(1)
++ except Exception:sys.exit('无法核对清单。用法 python3 -IB minis-migration 文件.minisbak')
+diff --git a/src/ios/default_mount/usr/local/bin/minis-project b/src/ios/default_mount/usr/local/bin/minis-project
+new file mode 100755
+index 0000000..bb98ec9
+--- /dev/null
++++ b/src/ios/default_mount/usr/local/bin/minis-project
+@@ -0,0 +1,407 @@
++#!/usr/bin/python3 -IB
++"""Local CMake project history. Only an explicitly trusted manual run executes tools."""
++import argparse
++from contextlib import closing
++import fcntl
++import hashlib
++import json
++import os
++from pathlib import Path
++
++import runpy as _feature_loader
++_feature_on = _feature_loader.run_path(str(Path(__file__).resolve().with_name('minis-features')))['enabled']
++import re
++import runpy
++import selectors
++import signal
++import sqlite3
++import stat
++import subprocess
++import sys
++import time
++
++VERSION = '7.2.0'
++PIN = 'c09cc450c125bc8ce0dd524b55cf2fa0348b3cdd0ed7c4f36ee494f48415f541'
++SELF = Path(__file__).resolve()
++STATE = '.minis-project'
++TOOLS = ('/usr/bin/cmake', '/usr/bin/ninja', '/usr/bin/ctest')
++DDL = 'CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, digest TEXT NOT NULL)'
++IGNORE = {'.git', '.hg', '.svn', '.minis-engineer', STATE}
++CATEGORIES = {'none', 'unknown', 'interrupted', 'timeout', 'input_changed', 'zero_tests', 'partial_tests',
++              'test', 'configure', 'build', 'compile', 'missing_header', 'missing_sdk',
++              'link', 'capacity', 'permission', 'missing_command', 'cancelled'}
++
++
++class Refusal(Exception):
++    pass
++
++
++def require(ok, code='history_invalid'):
++    if not ok:
++        raise Refusal(code)
++
++
++def pack(data):
++    return json.dumps(data, sort_keys=True, separators=(',', ':'))
++
++
++def digest(data):
++    return hashlib.sha256(pack(data).encode()).hexdigest()
++
++
++def valid_hash(value):
++    return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value)
++
++
++def regular(path):
++    mode = path.lstat()
++    require(stat.S_ISREG(mode.st_mode) and mode.st_nlink == 1, 'unsafe_state')
++
++
++def engine(root, args):
++    sibling = SELF.with_name('minis-engineer')
++    require(sibling.is_file() and not sibling.is_symlink() and
++            hashlib.sha256(sibling.read_bytes()).hexdigest() == PIN, 'engineer_mismatch')
++    api = runpy.run_path(str(sibling))
++    prefs = root / '.minis-engineer' / 'checkpoint.json'
++    require(not prefs.parent.is_symlink() and not prefs.is_symlink(), 'unsafe_state')
++    if prefs.exists():
++        regular(prefs)
++        api['require_module'](json.loads(prefs.read_bytes()), 'build')
++    if args.command == 'run':
++        api['require_manual'](args)
++    return api
++
++
++def cache_enabled(root):
++    return _feature_on('cache') and (root / '.minis-cache-enabled').is_file()
++
++
++def tool_id(root, api):
++    paths = [Path(p) for p in TOOLS]+[SELF.parent/'minis-features']
++    require(all(p.is_file() and os.access(p, os.X_OK) for p in paths), 'missing_tool')
++    paths.extend(Path('/usr/bin') / n for n in ('cc', 'c++', 'gcc', 'g++', 'clang', 'clang++', 'ld', 'ar'))
++    if cache_enabled(root):
++        required = [SELF.parent/'minis-ccache'] + ([SELF.parent/'minis-r72'/n for n in ('ccache','libhiredis.so.1.1.0','libxxhash.so.0')] if (SELF.parent/'minis-r72/ccache').is_file() else [Path('/usr/bin/ccache')])
++        require(all(p.is_file() and not p.is_symlink() for p in required), 'cache_missing')
++        paths.extend(required)
++    return digest([PIN, str(root), os.uname().machine, sys.version,
++                   [(str(p), api['sha256_file'](p)) for p in [SELF, *paths] if p.is_file()]])
++
++
++def snapshot(root):
++    files, mtimes = {}, {}
++
++    def fail(error):
++        raise error
++
++    for base, dirs, names in os.walk(root, onerror=fail):
++        dirs[:] = [d for d in dirs if d not in IGNORE]
++        for name in dirs:
++            require(not (Path(base) / name).is_symlink(), 'unsupported_link')
++        for name in names:
++            path = Path(base) / name
++            info = path.lstat()
++            require(stat.S_ISREG(info.st_mode), 'unsupported_input')
++            h = hashlib.sha256()
++            with path.open('rb') as stream:
++                for chunk in iter(lambda: stream.read(1024 * 1024), b''):
++                    h.update(chunk)
++            key = digest(path.relative_to(root).as_posix())
++            files[key] = digest([info.st_mode, h.hexdigest()])
++            mtimes[key] = info.st_mtime_ns
++    return files, mtimes
++
++
++def difference(before, after):
++    a, b = before.keys(), after.keys()
++    groups = {'added': b - a, 'removed': a - b, 'modified': {k for k in a & b if before[k] != after[k]}}
++    return {**{k: len(v) for k, v in groups.items()},
++            'file_ids': {k: sorted(x[:20] for x in v)[:100] for k, v in groups.items()}}
++
++
++def database(state, write):
++    path = state / 'history.sqlite3'
++    require(not state.is_symlink() and not path.is_symlink(), 'unsafe_state')
++    if state.exists():
++        require(state.is_dir() and not any(state.glob('history.sqlite3-*')), 'state_needs_review')
++    if not path.exists():
++        require(not state.exists() or not any(state.iterdir()), 'missing_history')
++        if not write:
++            return sqlite3.connect(':memory:')
++        state.mkdir(mode=0o700, exist_ok=True)
++        path.touch(mode=0o600, exist_ok=False)
++        with closing(sqlite3.connect(path)) as init:
++            init.execute(DDL)
++    regular(path)
++    mode = 'rw' if write else 'ro&immutable=1'
++    conn = sqlite3.connect(path.as_uri() + '?mode=' + mode, uri=True, timeout=0)
++    conn.execute('PRAGMA trusted_schema=OFF')
++    conn.execute('PRAGMA temp_store=MEMORY')
++    return conn
++
++
++def read_events(conn):
++    tables = conn.execute("SELECT sql FROM sqlite_master WHERE name!='sqlite_sequence'").fetchall()
++    if not tables and not conn.execute('PRAGMA database_list').fetchone()[2]:
++        return []
++    require(tables == [(DDL,)] and conn.execute('PRAGMA integrity_check(1)').fetchone() == ('ok',))
++    rows = []
++    previous = None
++    for i, body, seal in conn.execute('SELECT id,body,digest FROM events ORDER BY id'):
++        require(i == len(rows) + 1 and digest([i, previous, body]) == seal)
++        row = json.loads(body)
++        require(row['id'] == i and row['status'] in ('pending', 'passed', 'failed', 'unknown'))
++        require(row['category'] in CATEGORIES and row['stage'] in ('prepare', 'configure', 'build', 'test'))
++        require(all(valid_hash(k) and valid_hash(v) for k, v in row['files'].items()))
++        require(valid_hash(row['tools']) and row['input'] == digest([row['tools'], row['files']]))
++        require(all(type(row[k]) is int for k in ('id', 'tree', 'time_ns', 'tests', 'commands_run', 'line')))
++        require(0 < row['tree'] <= i and (row['rc'] is None or type(row['rc']) is int))
++        require(row['artifact'] is None or valid_hash(row['artifact']))
++        require(row['error_id'] is None or valid_hash(row['error_id']))
++        require(row['status'] != 'passed' or (row['rc'] == 0 and row['tests'] > 0 and row['commands_run'] == 3))
++        previous = row['seal'] = seal
++        rows.append(row)
++    require(conn.execute('SELECT seq FROM sqlite_sequence').fetchall() == ([(len(rows),)] if rows else []))
++    return rows
++
++
++def save(conn, row, previous, new=False):
++    body = pack(row)
++    seal = digest([row['id'], previous, body])
++    verb = ('INSERT INTO events(body,digest,id) VALUES(?,?,?)' if new else
++            'UPDATE events SET body=?,digest=? WHERE id=?')
++    with conn:
++        require(conn.execute(verb, (body, seal, row['id'])).rowcount == 1)
++
++
++def describe(row):
++    return {k: row[k] for k in ('id', 'status', 'stage', 'time_ns', 'input', 'category', 'line',
++                                'error_id', 'rc', 'tests', 'commands_run', 'tree')}
++
++
++def knowledge(rows):
++    errors = {}
++    pending = {}
++    for row in rows:
++        if row['status'] == 'failed':
++            name = row['category']
++            errors[name] = dict(count=errors.get(name, {}).get('count', 0) + 1,
++                                last_failure=row['id'], error_id=row['error_id'])
++            pending[name] = row
++        elif row['status'] == 'passed':
++            for name, previous in pending.items():
++                errors[name].update(next_pass=row['id'], tools_changed=previous['tools'] != row['tools'],
++                                    changes=difference(previous['files'], row['files']))
++            pending.clear()
++    return errors
++
++
++def execute(argv, root, build, row):
++    # Keep the first diagnostics and the final CTest summary, draining the entire pipe.
++    env = {'PATH': '/usr/bin:/bin', 'HOME': str(build), 'TMPDIR': str(build), 'LC_ALL': 'C'}
++    if cache_enabled(root):
++        cache = root / STATE / 'cache'
++        require(not cache.is_symlink(), 'unsafe_cache')
++        env.update(CCACHE_DIR=str(cache), CCACHE_MAXSIZE='256M', CCACHE_COMPILERCHECK='content',
++                   CCACHE_CONFIGPATH='/dev/null')
++    with subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
++                          stderr=subprocess.STDOUT, shell=False, start_new_session=True) as child:
++        row['commands_run'] += 1
++        receipt['commands_run'] = row['commands_run']
++        start = time.monotonic()
++        head, tail = bytearray(), b''
++        try:
++            with selectors.DefaultSelector() as poll:
++                poll.register(child.stdout, selectors.EVENT_READ)
++                while True:
++                    if not poll.select(900 - (time.monotonic() - start)) or time.monotonic() - start > 900:
++                        raise TimeoutError
++                    chunk = os.read(child.stdout.fileno(), 65536)
++                    if not chunk:
++                        break
++                    head.extend(chunk[:max(0, 2097152 - len(head))])
++                    tail = (tail + chunk)[-32768:]
++            rc = child.wait(timeout=max(0, 900 - (time.monotonic() - start)))
++        except BaseException as exc:
++            try:
++                os.killpg(child.pid, signal.SIGKILL)
++            except ProcessLookupError:
++                pass
++            if isinstance(exc, subprocess.TimeoutExpired):
++                raise TimeoutError from None
++            raise
++    return rc, head.decode(errors='replace'), tail.decode(errors='replace')
++
++
++def pipeline(row, root, build, api):
++    cmake, ninja, ctest = TOOLS
++    opts = ['-DCMAKE_'+lang+'_COMPILER_LAUNCHER='+str(SELF.parent/'minis-ccache') for lang in ('C','CXX')] if cache_enabled(root) else []
++    chain = [('configure', [cmake, '-S', str(root), '-B', str(build), '-G', 'Ninja',
++                            '-DCMAKE_MAKE_PROGRAM=' + ninja] + opts),
++             ('build', [ninja, '-C', str(build), '-j1']),
++             ('test', [ctest, '--test-dir', str(build), '--output-on-failure', '--no-tests=error'])]
++    for stage, argv in chain:
++        row.update(stage=stage, rc=None)
++        rc, text, tail = execute(argv, root, build, row)
++        row['rc'] = rc
++        if stage == 'test':
++            totals = re.findall(r'(\d+) tests failed out of (\d+)', tail)
++            row['tests'] = int(totals[-1][1]) if totals else 0
++            passed_ids = set(re.findall(r'(?m)^\s*(\d+)/\d+ Test\s+.*\bPassed\s+[\d.]+ sec\s*$', text + '\n' + tail))
++            partial = bool(passed_ids and (len(passed_ids) != row['tests'] or re.search(r'(?i)tests did not run|\*\*\*Skipped|Not Run \(Disabled', tail)))
++            if rc == 0 and partial:
++                row.update(status='failed', category='partial_tests', error_id=digest([stage,'partial_tests']))
++                return
++            if rc == 0 and row['tests'] and totals[-1][0] == '0' and passed_ids:
++                row.update(status='passed', artifact=api['artifact_digest'](build))
++                return
++            category = 'zero_tests' if not rc or 'no tests were found' in tail.lower() else 'test'
++            diag = {}
++        elif rc:
++            # Ninja's FAILED line precedes the compiler's more useful diagnosis.
++            diag = api['first_error'](re.sub(r'(?m)^[ \t]*FAILED:[^\n]*', '', text))
++            category = diag['category'] if diag['category'] not in ('build', 'no_match') else stage
++        else:
++            continue
++        row.update(status='failed', category=category, line=diag.get('line') or 0,
++                   error_id=digest([stage, rc, category, diag.get('fingerprint')]))
++        return
++
++
++def assess(rows, state, inputs, tools, api):
++    key = digest([tools, inputs])
++    failures, unknown = 0, False
++    for item in reversed(rows):
++        if item['input'] == key:
++            if item['status'] == 'passed':
++                break
++            failures += item['status'] == 'failed'
++            unknown |= item['status'] in ('pending', 'unknown')
++    last = rows[-1] if rows else None
++    usable = False
++    if last and last['status'] == 'passed' and last['tools'] == tools and last['artifact']:
++        folder = state / ('build-%d' % last['tree'])
++        require(not folder.is_symlink(), 'unsafe_state')
++        usable = last['artifact'] == api['artifact_digest'](folder)
++    plan = {'input': key, 'failures': failures, 'blocked': failures >= 2 or unknown,
++            'needs_review': unknown, 'reusable': usable and last['input'] == key,
++            'diff': difference(last['files'] if last else {}, inputs)}
++    return plan, usable
++
++
++def run(conn, root, state, rows, files, mtimes, tools, api, plan, usable):
++    last = rows[-1] if rows else None
++    previous = last['seal'] if last else None
++    i = len(rows) + 1
++    tree = i
++    if usable and files.keys() == last['files'].keys():
++        changed = [k for k in files if files[k] != last['files'][k]]
++        if changed and all(mtimes[k] > last['time_ns'] for k in changed):
++            tree = last['tree']
++    build = state / ('build-%d' % tree)
++    require(not build.is_symlink() and (tree != i or not build.exists()), 'unsafe_build')
++    row = dict(id=i, input=plan['input'], tools=tools, files=files, tree=tree, time_ns=time.time_ns(),
++               status='pending', category='none', stage='prepare', commands_run=0, rc=None,
++               line=0, error_id=None, tests=0, artifact=None)
++    save(conn, row, previous, new=True)
++    try:
++        if tree == i:
++            build.mkdir(mode=0o700)
++        pipeline(row, root, build, api)
++        if snapshot(root)[0] != files or tool_id(root, api) != tools:
++            row.update(status='unknown', category='input_changed')
++    except (KeyboardInterrupt, TimeoutError, OSError) as exc:
++        row.update(status='unknown', category='timeout' if isinstance(exc, TimeoutError) else 'interrupted')
++    row.update(time_ns=time.time_ns())
++    save(conn, row, previous)
++    count = plan['failures'] + 1 if row['status'] == 'failed' else 0
++    return {**describe(row), 'failures': count, 'blocked': count >= 2 or row['status'] == 'unknown'}, int(row['status'] != 'passed')
++
++
++def dispatch(args, root):
++    command = args.command
++    require(_feature_on('build' if command=='run' else 'diagnostics'), 'feature_disabled')
++    write = command == 'run'
++    state = root / STATE
++    if command in ('run', 'plan'):
++        require((root / 'CMakeLists.txt').is_file(), 'cmake_required')
++        api = engine(root, args)
++        tools = tool_id(root, api)
++        files, mtimes = snapshot(root)
++    with closing(database(state, write)) as conn:
++        rows = read_events(conn)
++        if command == 'verify':
++            return {'status': 'verified' if rows else 'empty', 'valid': bool(rows), 'events': len(rows),
++                    'head': rows[-1]['seal'] if rows else None}, 0
++        if command == 'timeline':
++            return {'status': 'timeline', 'events': [describe(r) for r in rows[-args.limit:][::-1]]}, 0
++        if command == 'knowledge':
++            return {'status': 'knowledge', 'errors': knowledge(rows),
++                    'last_pass': next((r['id'] for r in reversed(rows) if r['status'] == 'passed'), None)}, 0
++        if command == 'diff':
++            start = args.start if args.start is not None else len(rows)
++            require(0 <= start <= len(rows) and (args.end is None or 1 <= args.end <= len(rows)), 'unknown_id')
++            before = rows[start - 1]['files'] if start else {}
++            after = rows[args.end - 1]['files'] if args.end else snapshot(root)[0]
++            return {'status': 'diff', 'from': start, 'to': args.end or 'current', **difference(before, after)}, 0
++        plan, usable = assess(rows, state, files, tools, api)
++        if not write:
++            return {'status': 'plan', 'cache_enabled': cache_enabled(root), **plan, 'steps': [] if plan['blocked'] or plan['reusable'] else
++                    ['cmake', 'ninja', 'ctest']}, 0
++        if plan['blocked']:
++            return {'status': 'blocked', **plan}, 3
++        if plan['reusable']:
++            return {'status': 'unchanged', 'verified_run': rows[-1]['id'], **plan}, 0
++        return run(conn, root, state, rows, files, mtimes, tools, api, plan, usable)
++
++
++class Parser(argparse.ArgumentParser):
++    def error(self, message):
++        raise Refusal('invalid_arguments')
++
++
++def main():
++    parser = Parser(prog='minis-project', allow_abbrev=False, description='默认只读，手动运行仅限已审查的本地工程')
++    parser.add_argument('--version', action='version', version=VERSION)
++    sub = parser.add_subparsers(dest='command', required=True)
++    for name in ('plan', 'run', 'timeline', 'diff', 'knowledge', 'verify'):
++        p = sub.add_parser(name, allow_abbrev=False)
++        p.add_argument('path', nargs='?', default='.')
++        if name == 'run':
++            p.add_argument('--trusted-project', action='store_true', required=True)
++            p.add_argument('--manual-run', action='store_true', required=True)
++        if name == 'timeline':
++            p.add_argument('--limit', type=int, default=30)
++        if name == 'diff':
++            p.add_argument('--from', dest='start', type=int)
++            p.add_argument('--to', dest='end', type=int)
++    argv = sys.argv[1:]
++    if not argv or (len(argv) == 1 and argv[0] not in sub.choices and Path(argv[0]).is_dir()):
++        argv = ['plan', *argv]
++    args = parser.parse_args(argv)
++    require(1 <= getattr(args, 'limit', 1) <= 1000, 'invalid_limit')
++    root = Path(args.path).resolve(strict=True)
++    require(root.is_dir() and root.parent != root, 'invalid_project')
++    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        try:
++            mode = fcntl.LOCK_EX if args.command == 'run' else fcntl.LOCK_SH
++            fcntl.flock(fd, mode | fcntl.LOCK_NB)
++        except BlockingIOError:
++            raise Refusal('busy') from None
++        return dispatch(args, root)
++    finally:
++        os.close(fd)
++
++
++if __name__ == '__main__':
++    receipt = {'commands_run': 0, 'replayed': False, 'raw_exported': False}
++    signal.signal(signal.SIGTERM, signal.default_int_handler)
++    try:
++        result, rc = main()
++    except (Exception, KeyboardInterrupt) as problem:
++        code = str(problem) if isinstance(problem, Refusal) else 'review_required'
++        result, rc = {'status': 'error', 'reason': code}, 2
++    print(pack({**receipt, **result}))
++    sys.exit(rc)

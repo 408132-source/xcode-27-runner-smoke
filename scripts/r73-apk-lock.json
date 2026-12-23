@@ -1,0 +1,719 @@
+{
+  "base_archive_sha256": "f31202c4070c4ef7de9e157e1bd01cb4da3a2150035d74ea5372c5e86f1efac1",
+  "no_current_root_install": true,
+  "packages": [
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "ada-libs-2.9.2-r1.apk",
+      "name": "ada-libs",
+      "sha256": "f650c51c95791efb657b9471eeeb59b924cb7a20ac1c0ba76c94224770a3a087",
+      "size": 170277,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/ada-libs-2.9.2-r1.apk",
+      "version": "2.9.2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "brotli-libs-1.1.1-r0.apk",
+      "name": "brotli-libs",
+      "sha256": "5dd59a2589d1abbffb65581b10e1fb9237b4849c5665a65acf9451aa983c465a",
+      "size": 404380,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/brotli-libs-1.1.1-r0.apk",
+      "version": "1.1.1-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "c-ares-1.34.9-r0.apk",
+      "name": "c-ares",
+      "sha256": "8085db68260563d005d936e1c35c7b943109a6392d1e5ee2cedbdacc3f5eb46c",
+      "size": 111543,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/c-ares-1.34.9-r0.apk",
+      "version": "1.34.9-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "ca-certificates-20261020-r0.apk",
+      "name": "ca-certificates",
+      "sha256": "1819100af96003e62cf416f4d9b1e5f0ab31661bc0088584d54bcdb57901e861",
+      "size": 130872,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/ca-certificates-20261020-r0.apk",
+      "version": "20261020-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "freetype-2.13.3-r0.apk",
+      "name": "freetype",
+      "sha256": "e02e9ddd25a10f6f9e1c3b1bc2383039284abfe1d08a85e03d1bfe7bb684d1fb",
+      "size": 350552,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/freetype-2.13.3-r0.apk",
+      "version": "2.13.3-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "gdbm-1.24-r0.apk",
+      "name": "gdbm",
+      "sha256": "51da8e712c448965e5f2f652e9889dc0928ced665d4a4d11207e16adef680f9b",
+      "size": 32989,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/gdbm-1.24-r0.apk",
+      "version": "1.24-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "git-2.47.3-r0.apk",
+      "name": "git",
+      "sha256": "6449c9bd31b7e47221a54f68f6fddb4122351f65b9a1b371b737872ef5a1b68b",
+      "size": 3414900,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/git-2.47.3-r0.apk",
+      "version": "2.47.3-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "git-init-template-2.47.3-r0.apk",
+      "name": "git-init-template",
+      "sha256": "09fc4f7cca3f1a236bacdaef1bc84a13380fde0f8ff50c2abf0d6894039a773d",
+      "size": 10310,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/git-init-template-2.47.3-r0.apk",
+      "version": "2.47.3-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "icu-data-en-74.2-r1.apk",
+      "name": "icu-data-en",
+      "sha256": "04a0364ca1e64ba76fda8b507b861dc63a0750fc0d84a8b783bd6efdd4f3aad3",
+      "size": 979017,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/icu-data-en-74.2-r1.apk",
+      "version": "74.2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "icu-libs-74.2-r1.apk",
+      "name": "icu-libs",
+      "sha256": "c72691dfa77f22554c92848bb2f5927876d7d3b2e6c1f95019457ef2027f2be7",
+      "size": 1831671,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/icu-libs-74.2-r1.apk",
+      "version": "74.2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "lcms2-2.19-r0.apk",
+      "name": "lcms2",
+      "sha256": "444b745ff3e0b77a2586518555a9b55e2ed49282baae6d2a5b51130422f0f749",
+      "size": 156087,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/lcms2-2.19-r0.apk",
+      "version": "2.19-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libbsd-0.12.2-r0.apk",
+      "name": "libbsd",
+      "sha256": "14af151dcdbefa004d83741d3a48e3b49c55d5d20a60aa0789c766ac844bac93",
+      "size": 31432,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libbsd-0.12.2-r0.apk",
+      "version": "0.12.2-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libbz2-1.0.8-r6.apk",
+      "name": "libbz2",
+      "sha256": "49945b5c46f2be9201c900df45ca173e1065adb45366c6ad51709381123daa5f",
+      "size": 35333,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libbz2-1.0.8-r6.apk",
+      "version": "1.0.8-r6"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libcrypto3-3.3.7-r2.apk",
+      "name": "libcrypto3",
+      "sha256": "2303cca13dc8bba5798744a68abd07530abb35ab339d9cc4640fc53276049af0",
+      "size": 2149751,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libcrypto3-3.3.7-r2.apk",
+      "version": "3.3.7-r2"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libcurl-8.14.1-r3.apk",
+      "name": "libcurl",
+      "sha256": "a1f8514eb8d591730e871fe7356ec3266409a7f4a3f5745152e7f2b9dea8aea9",
+      "size": 329940,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libcurl-8.14.1-r3.apk",
+      "version": "8.14.1-r3"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libedit-20240808.3.1-r0.apk",
+      "name": "libedit",
+      "sha256": "a3782c6baa2b944d2b62d38c899f7b8f2d104adad34e99efe6aa75f9523cf2f7",
+      "size": 78221,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libedit-20240808.3.1-r0.apk",
+      "version": "20240808.3.1-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libexpat-2.11.0-r0.apk",
+      "name": "libexpat",
+      "sha256": "74c1fe2f0dbae0669caa39b900503cd943b7bb12ac7a597fdd64a3488a2f944c",
+      "size": 65996,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libexpat-2.11.0-r0.apk",
+      "version": "2.11.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libffi-3.8.2-r0.apk",
+      "name": "libffi",
+      "sha256": "f97a7174a3189e14759bde01dd489cb6f28b68f2e539b27b9a9f23dfdff1f48f",
+      "size": 19010,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libffi-3.8.2-r0.apk",
+      "version": "3.8.2-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libgcc-14.2.0-r4.apk",
+      "name": "libgcc",
+      "sha256": "7cfdc00f102d3b98fe563b31e7a59a7b7ab61850c1751915f34e419e83ef2653",
+      "size": 66943,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libgcc-14.2.0-r4.apk",
+      "version": "14.2.0-r4"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libgfortran-14.2.0-r4.apk",
+      "name": "libgfortran",
+      "sha256": "c9d4b38f1fc497f9a2d4d67a871f6103bd4c8df8649c621990b131cbb30a2ea3",
+      "size": 526024,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libgfortran-14.2.0-r4.apk",
+      "version": "14.2.0-r4"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libidn2-2.3.7-r0.apk",
+      "name": "libidn2",
+      "sha256": "189be98c9ce9ec5bd6709ea489bd236f5a6c971bf70e074f9a3ea24585f9d5ec",
+      "size": 105134,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libidn2-2.3.7-r0.apk",
+      "version": "2.3.7-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libimagequant-4.2.2-r0.apk",
+      "name": "libimagequant",
+      "sha256": "f9a0db9b2752102dc23aaca25beb86ca3a3261c508cb646128daff0b22b93db5",
+      "size": 228086,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/libimagequant-4.2.2-r0.apk",
+      "version": "4.2.2-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libjpeg-turbo-3.0.4-r0.apk",
+      "name": "libjpeg-turbo",
+      "sha256": "ee95c862e43ddb7852360381b36958f347d044fee6c62dcbd6fe05127e8f961a",
+      "size": 257017,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libjpeg-turbo-3.0.4-r0.apk",
+      "version": "3.0.4-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libmd-1.1.0-r0.apk",
+      "name": "libmd",
+      "sha256": "a0c5009c247b51333df906ff2d4f0c4f4dc69668848a301f30bfae6bddf830c1",
+      "size": 21553,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libmd-1.1.0-r0.apk",
+      "version": "1.1.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libncursesw-6.5_p20241006-r3.apk",
+      "name": "libncursesw",
+      "sha256": "c1a5a3a552ad4d44c94454555f38de71b151dc2d608ea2246d92b3bd845b7f3a",
+      "size": 160808,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libncursesw-6.5_p20241006-r3.apk",
+      "version": "6.5_p20241006-r3"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libpanelw-6.5_p20241006-r3.apk",
+      "name": "libpanelw",
+      "sha256": "11e2911f6fa4f3885e2fb7488847d58c4c8e166922b5fe259811a04f21802089",
+      "size": 5913,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libpanelw-6.5_p20241006-r3.apk",
+      "version": "6.5_p20241006-r3"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libpng-1.6.59-r0.apk",
+      "name": "libpng",
+      "sha256": "7a72b026ac0336e3faa28b4882f8f40f835d5baf7a1b937ee6a40fc502725e6b",
+      "size": 97745,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libpng-1.6.59-r0.apk",
+      "version": "1.6.59-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libpsl-0.21.5-r3.apk",
+      "name": "libpsl",
+      "sha256": "2e9d33bc57bc4db4ba78993ce3e684b1fcef182d86812792885751b47cb9ccd4",
+      "size": 55309,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libpsl-0.21.5-r3.apk",
+      "version": "0.21.5-r3"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libsharpyuv-1.4.0-r0.apk",
+      "name": "libsharpyuv",
+      "sha256": "55a2ba4aa4080d77e06f243677d87dce1bb9a86b85ed38d8e1e3cd9980b47e75",
+      "size": 11477,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libsharpyuv-1.4.0-r0.apk",
+      "version": "1.4.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libssl3-3.3.7-r2.apk",
+      "name": "libssl3",
+      "sha256": "d494a0a211dd78a8055c24885fc06375eabb79c82ae797f7f694cefbf3653b79",
+      "size": 349337,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libssl3-3.3.7-r2.apk",
+      "version": "3.3.7-r2"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libstdc++-14.2.0-r4.apk",
+      "name": "libstdc++",
+      "sha256": "93dded5af4e42ca59a2e981ffc5acc59c5d7110cec4adaeb15b84dc224526b63",
+      "size": 906144,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libstdc++-14.2.0-r4.apk",
+      "version": "14.2.0-r4"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libunistring-1.2-r0.apk",
+      "name": "libunistring",
+      "sha256": "6c80d48d4458f4344fa34a28283a5c6147404fb24398b861e981aa5dd9df79da",
+      "size": 662158,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libunistring-1.2-r0.apk",
+      "version": "1.2-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libwebp-1.4.0-r0.apk",
+      "name": "libwebp",
+      "sha256": "e94ff3fb1f25a6ac66858f040be384c9c718a00c55b8ae484c48fe46e3541802",
+      "size": 195594,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libwebp-1.4.0-r0.apk",
+      "version": "1.4.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libwebpdemux-1.4.0-r0.apk",
+      "name": "libwebpdemux",
+      "sha256": "fbb48c8f3baac5c206ceea797606e31b63a060c928bd72fa59e399e3755c37df",
+      "size": 9572,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libwebpdemux-1.4.0-r0.apk",
+      "version": "1.4.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libwebpmux-1.4.0-r0.apk",
+      "name": "libwebpmux",
+      "sha256": "2cd3037907a6fa5b56c210508bf6892e59b4d242fac63bc07ac5308a0e1045de",
+      "size": 20731,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libwebpmux-1.4.0-r0.apk",
+      "version": "1.4.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libxau-1.0.11-r4.apk",
+      "name": "libxau",
+      "sha256": "df738f7869a35d5df18f608bee511d58b86a96e9b811ba004336bd32529fb2d6",
+      "size": 6154,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libxau-1.0.11-r4.apk",
+      "version": "1.0.11-r4"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libxcb-1.16.1-r0.apk",
+      "name": "libxcb",
+      "sha256": "05cf971a57ebdc148d10e1b53e498e92d16cb3b7a5d006a0769b612b7093d48f",
+      "size": 260531,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libxcb-1.16.1-r0.apk",
+      "version": "1.16.1-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "libxdmcp-1.1.5-r1.apk",
+      "name": "libxdmcp",
+      "sha256": "8719fb0281bce1cf076b7a85653e6dd02b0e8ea75dda9e949cfcfed848b47e53",
+      "size": 9860,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/libxdmcp-1.1.5-r1.apk",
+      "version": "1.1.5-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "mpdecimal-4.0.0-r0.apk",
+      "name": "mpdecimal",
+      "sha256": "e14866cce8ab46653d2c2ffd679357abfa100fe5259f520509117be19d56cab9",
+      "size": 77799,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/mpdecimal-4.0.0-r0.apk",
+      "version": "4.0.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "musl-1.2.5-r12.apk",
+      "name": "musl",
+      "sha256": "f37e73d41880bbc653b771c7d8962c8739bff773503f5155c14fab1bd7c4d52f",
+      "size": 418096,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/musl-1.2.5-r12.apk",
+      "version": "1.2.5-r12"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "ncurses-terminfo-base-6.5_p20241006-r3.apk",
+      "name": "ncurses-terminfo-base",
+      "sha256": "a86fb76ba2ac494ed3a550a5c42d032c486d942966bceae38f6ce95eaa384550",
+      "size": 21303,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/ncurses-terminfo-base-6.5_p20241006-r3.apk",
+      "version": "6.5_p20241006-r3"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "nghttp2-libs-1.69.0-r0.apk",
+      "name": "nghttp2-libs",
+      "sha256": "e0546b86eff0bbde2124ea05affa19bed76ddd1382d0ba0bb181cc75b8999eea",
+      "size": 63541,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/nghttp2-libs-1.69.0-r0.apk",
+      "version": "1.69.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "nodejs-22.23.5-r0.apk",
+      "name": "nodejs",
+      "sha256": "efde18f3688b725e05d0836303fdf87106531741ffd483637aadbde3a515df7b",
+      "size": 17429348,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/nodejs-22.23.5-r0.apk",
+      "version": "22.23.5-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "npm-10.9.1-r0.apk",
+      "name": "npm",
+      "sha256": "44036c39c05a5784b80805847d216e57a247f51868781a574e4c741235bba951",
+      "size": 2184455,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/npm-10.9.1-r0.apk",
+      "version": "10.9.1-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openblas-0.3.28-r0.apk",
+      "name": "openblas",
+      "sha256": "621fecda7b98632879cf95eee902651ada07fd3aeee9fab8e6d51ba5d6145d7d",
+      "size": 4957501,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/openblas-0.3.28-r0.apk",
+      "version": "0.3.28-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openjpeg-2.5.4-r1.apk",
+      "name": "openjpeg",
+      "sha256": "b0a652229510a81ab1941a24e535dbdff269a56294b58bc978a80d1456a0658f",
+      "size": 141024,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/openjpeg-2.5.4-r1.apk",
+      "version": "2.5.4-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openssh-client-common-9.9_p2-r1.apk",
+      "name": "openssh-client-common",
+      "sha256": "158bcb3a0b8253f5ffba7afb2f2d24059cf4721cfd70428bb18c9149cbe8259a",
+      "size": 848576,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/openssh-client-common-9.9_p2-r1.apk",
+      "version": "9.9_p2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openssh-client-default-9.9_p2-r1.apk",
+      "name": "openssh-client-default",
+      "sha256": "2c9dc996383767a021a08cff4164a10ebdc1d67a820159eea2ddfbc053df05d9",
+      "size": 367746,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/openssh-client-default-9.9_p2-r1.apk",
+      "version": "9.9_p2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openssh-keygen-9.9_p2-r1.apk",
+      "name": "openssh-keygen",
+      "sha256": "44ad22e392c8cb15821224078c18a50500eafe672d5f04315b5fbb540a6057f5",
+      "size": 200995,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/openssh-keygen-9.9_p2-r1.apk",
+      "version": "9.9_p2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openssh-server-9.9_p2-r1.apk",
+      "name": "openssh-server",
+      "sha256": "a93f0f8a08ef6f2a9cc0408e0bfe603ec3a3206a1827bad0645e1b2a5c02fb3f",
+      "size": 574818,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/openssh-server-9.9_p2-r1.apk",
+      "version": "9.9_p2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openssh-server-common-9.9_p2-r1.apk",
+      "name": "openssh-server-common",
+      "sha256": "97d5ce2379df2a50b33128477e6c5e24fea08f08dacae35742898ec201a4592b",
+      "size": 3030,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/openssh-server-common-9.9_p2-r1.apk",
+      "version": "9.9_p2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openssh-sftp-server-9.9_p2-r1.apk",
+      "name": "openssh-sftp-server",
+      "sha256": "22e073ddbaccb5747e22579750074f1b91863ea2f32923a4d4259e9462c741c4",
+      "size": 60703,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/openssh-sftp-server-9.9_p2-r1.apk",
+      "version": "9.9_p2-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "openssl-3.3.7-r2.apk",
+      "name": "openssl",
+      "sha256": "c51751e76d2594f32f04e00678b5678c5a285904b89b6207fb7d15574e508833",
+      "size": 321045,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/openssl-3.3.7-r2.apk",
+      "version": "3.3.7-r2"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "pcre2-10.43-r1.apk",
+      "name": "pcre2",
+      "sha256": "525f1b4c7560ef6561b0a43e6a160bcda368254c58595fa43eff672b01031be1",
+      "size": 270859,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/pcre2-10.43-r1.apk",
+      "version": "10.43-r1"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-numpy-2.1.3-r0.apk",
+      "name": "py3-numpy",
+      "sha256": "c99f6d88829e3d25b75b98fd6d3b52d76a2c8ff3217e4757bc49baa2ee89e0bb",
+      "size": 4393307,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/py3-numpy-2.1.3-r0.apk",
+      "version": "2.1.3-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-numpy-pyc-2.1.3-r0.apk",
+      "name": "py3-numpy-pyc",
+      "sha256": "a5d79cc3407677f7383623eec5bf3d8e17ec77e48b8cc87d681b51629dc189e4",
+      "size": 1435952,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/py3-numpy-pyc-2.1.3-r0.apk",
+      "version": "2.1.3-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-packaging-24.2-r0.apk",
+      "name": "py3-packaging",
+      "sha256": "bfb9b256b03ec2bd97a702d7e5f04f3ac11849e42b03f33d096dd234f6de206c",
+      "size": 62198,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/py3-packaging-24.2-r0.apk",
+      "version": "24.2-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-packaging-pyc-24.2-r0.apk",
+      "name": "py3-packaging-pyc",
+      "sha256": "5fe9207875d3da0af458043a4ee8d08d3679f5cb62b71144af9d50c1fdef343a",
+      "size": 93011,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/py3-packaging-pyc-24.2-r0.apk",
+      "version": "24.2-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-parsing-3.1.4-r0.apk",
+      "name": "py3-parsing",
+      "sha256": "e0cb14deac8e79207789e128160fe2fab5d3a3308697612f0bec55de194caf38",
+      "size": 100273,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/py3-parsing-3.1.4-r0.apk",
+      "version": "3.1.4-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-parsing-pyc-3.1.4-r0.apk",
+      "name": "py3-parsing-pyc",
+      "sha256": "4ec91e6ee7185ff255d81c9bfe2327e1166d187e02960250c1b20aa3eaf58362",
+      "size": 188422,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/py3-parsing-pyc-3.1.4-r0.apk",
+      "version": "3.1.4-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-pillow-11.0.0-r0.apk",
+      "name": "py3-pillow",
+      "sha256": "c4b08674d0df69c3f4deb6e60ccac665b9e3a21230e6ed21eb9cdb4e27b766f2",
+      "size": 557850,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/py3-pillow-11.0.0-r0.apk",
+      "version": "11.0.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-pillow-pyc-11.0.0-r0.apk",
+      "name": "py3-pillow-pyc",
+      "sha256": "8ab41991db016d0aebe2b48dc64293efd4398ce9657efaea96e6bd3f522a48e9",
+      "size": 552331,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/py3-pillow-pyc-11.0.0-r0.apk",
+      "version": "11.0.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-pip-24.3.1-r0.apk",
+      "name": "py3-pip",
+      "sha256": "038d5fec30f3c39dbfa9657111a5d9b80f4c659ad85d36df7a0882e2dbb7431b",
+      "size": 1695108,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/py3-pip-24.3.1-r0.apk",
+      "version": "24.3.1-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-pip-pyc-24.3.1-r0.apk",
+      "name": "py3-pip-pyc",
+      "sha256": "765f83f9549f2a7e6a6c449555e59d3dd4e6c6ad5a1a980c8b058777ab82c3b6",
+      "size": 2173981,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/py3-pip-pyc-24.3.1-r0.apk",
+      "version": "24.3.1-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-setuptools-70.3.0-r0.apk",
+      "name": "py3-setuptools",
+      "sha256": "17a4fdd0c0d2c7e8df459e71690076d8afe3d82b5d42cb8f6ddaaeb079ee534d",
+      "size": 778353,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/py3-setuptools-70.3.0-r0.apk",
+      "version": "70.3.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "py3-setuptools-pyc-70.3.0-r0.apk",
+      "name": "py3-setuptools-pyc",
+      "sha256": "cf0b6598fdda015b0079dcd618f79274cc0b4462d3f0550497b4343cd24d7dcd",
+      "size": 1452462,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/py3-setuptools-pyc-70.3.0-r0.apk",
+      "version": "70.3.0-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "pyc-3.12.16-r0.apk",
+      "name": "pyc",
+      "sha256": "09ac9bc5eaa4376fb3f993b2cb964b074738183ee993251636e8ce7fd4ed0de4",
+      "size": 1194,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/pyc-3.12.16-r0.apk",
+      "version": "3.12.16-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "python3-3.12.16-r0.apk",
+      "name": "python3",
+      "sha256": "778f9105e454ebc60c3078a3ae59acfdd263615a6948090cb75b06ea088a7add",
+      "size": 8088878,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/python3-3.12.16-r0.apk",
+      "version": "3.12.16-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "python3-pyc-3.12.16-r0.apk",
+      "name": "python3-pyc",
+      "sha256": "fc61d6077a21b2701e218fb492ed825246bc24b39a9f42421e6a2d82930b6ede",
+      "size": 1242,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/python3-pyc-3.12.16-r0.apk",
+      "version": "3.12.16-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "python3-pycache-pyc0-3.12.16-r0.apk",
+      "name": "python3-pycache-pyc0",
+      "sha256": "99b4f83b59d28ac5202f230499f1ad29d012e0a73aaea80133d26a447528bcea",
+      "size": 4182761,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/python3-pycache-pyc0-3.12.16-r0.apk",
+      "version": "3.12.16-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "readline-8.2.13-r0.apk",
+      "name": "readline",
+      "sha256": "7dad49f83ecbcfa00c5c7df044a5566b928ac1995651cfff219e1df1c2b93871",
+      "size": 123505,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/readline-8.2.13-r0.apk",
+      "version": "8.2.13-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "ripgrep-14.1.1-r0.apk",
+      "name": "ripgrep",
+      "sha256": "4491576f6fb3ae0cff20a0369bc0cb59f3b1af925bef9f10b76b0fae0c8d8d6b",
+      "size": 1345821,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/ripgrep-14.1.1-r0.apk",
+      "version": "14.1.1-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "simdjson-3.10.1-r0.apk",
+      "name": "simdjson",
+      "sha256": "58ce6ca9b8e55a1f8c370af49832ba2f8dda07cb54a63ddf1dc915a5d27712b0",
+      "size": 48302,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/simdjson-3.10.1-r0.apk",
+      "version": "3.10.1-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "simdutf-5.6.3-r0.apk",
+      "name": "simdutf",
+      "sha256": "cdda1f834ea69b88f9b1f959c9a44946e6d6db3b0682982a11afef958705a4f9",
+      "size": 54755,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/simdutf-5.6.3-r0.apk",
+      "version": "5.6.3-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "sqlite-libs-3.48.0-r4.apk",
+      "name": "sqlite-libs",
+      "sha256": "0e4e80c156f65307d0b35c4caf5771fae2a8c3d7f5ffb642a72d13e9c6d3cd14",
+      "size": 823857,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/sqlite-libs-3.48.0-r4.apk",
+      "version": "3.48.0-r4"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "tiff-4.7.2-r0.apk",
+      "name": "tiff",
+      "sha256": "2769b9c2af182f1de0f70acf2dafd26d6f1c94cdba6110c074b198adab23d824",
+      "size": 167037,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/tiff-4.7.2-r0.apk",
+      "version": "4.7.2-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "xz-libs-5.8.5-r0.apk",
+      "name": "xz-libs",
+      "sha256": "c0a16cf894fdf519b2267c34243452c3fed9120dd9d528eafda7ce249c1212b1",
+      "size": 118641,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/xz-libs-5.8.5-r0.apk",
+      "version": "5.8.5-r0"
+    },
+    {
+      "apk_signature": "Alpine keyring verify rc0",
+      "filename": "zstd-libs-1.6.0-r1.apk",
+      "name": "zstd-libs",
+      "sha256": "139aa97b7eb459a70f97f59ad7072b1cddd2ca607e4950d4f9b4b9c2f581a226",
+      "size": 337198,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/zstd-libs-1.6.0-r1.apk",
+      "version": "1.6.0-r1"
+    }
+  ],
+  "schema": "r73-signed-apk-lock-v2",
+  "support_constraints": [
+    "npm",
+    "py3-pip",
+    "openssl=3.3.7-r2",
+    "git",
+    "ripgrep",
+    "openssh-server=9.9_p2-r1",
+    "openssh-sftp-server=9.9_p2-r1"
+  ],
+  "total_bytes": 70975649
+}

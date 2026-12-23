@@ -1,0 +1,403 @@
+{
+  "base_commit": "91901db77349579890c2449d607a19e93caf5274",
+  "candidate_tree": "91cad892780d8f5055a3a67a1191b76b75a3609c",
+  "combined_patch_sha256": "1dfaa5bcf906c0c1e1fe0069331dfee37aa251ace288fcd0a0188c3b53264c8e",
+  "combined_paths": 98,
+  "files": [
+    {
+      "path": "deps/build_ish.sh",
+      "sha256": "47470ac0f85bea0703526a9bee721d7d1290a8d9069ccc4e39835420b2b0ddb6"
+    },
+    {
+      "path": "scripts/tests/ios-share-chain-host/ChainTests.swift",
+      "sha256": "5dab0181589596cff432e9f83801c6625b9a20d487ace62ec854ed7b6610ffc8"
+    },
+    {
+      "path": "scripts/tests/ios-share-chain-host/PlatformDoubles.swift",
+      "sha256": "962cb60356e1bcb15019a921c6ba77dc4ec3b8d39143f8af7afcfe292fe158b2"
+    },
+    {
+      "path": "scripts/tests/ios-share-chain-host/run.py",
+      "sha256": "33bdb6faeae59a0b51f75666a836e362fb227e1e6ff9afc9be92f99f040de696"
+    },
+    {
+      "path": "scripts/tests/ios-share-provider-host/HostMocks.swift",
+      "sha256": "8be34d6f1cd4f27dba1e0b4e8e4dcae20dd3110113adb5762070262493a3c55f"
+    },
+    {
+      "path": "scripts/tests/ios-share-provider-host/HostTests.swift",
+      "sha256": "56b8b00e07ee1c3d285222aa49fd3291329eb1d0b0b85efdd430e8d06e82798d"
+    },
+    {
+      "path": "scripts/tests/ios-share-provider-host/Upstream116CompatibilityTests.swift",
+      "sha256": "9e364ab1cebd73631c462ff4d49d28c96d6e3049742634f25bf3120d1e58325d"
+    },
+    {
+      "path": "scripts/tests/ios-share-provider-host/run_comparison.py",
+      "sha256": "72f3a5992bae3ce42111dcc2bc6f46469ee52ab23665a79ffac45fe334b4de95"
+    },
+    {
+      "path": "scripts/tests/ios-share-recovery-host/HostMocks.swift",
+      "sha256": "86a489df05cfa892d8b7d0a6eac920775439fb5fb8cc1a7f3d363fa9bc5cec55"
+    },
+    {
+      "path": "scripts/tests/ios-share-recovery-host/HostTests.swift",
+      "sha256": "c47e18d263c8cb052a397eb9e25053603f075d078af42285950acf5425cbabab"
+    },
+    {
+      "path": "scripts/tests/ios-share-recovery-host/run.py",
+      "sha256": "725a04ad66aa79d4e79632f0339603a43b7b66afd6ea3e1db89f4b6efb2c0f3e"
+    },
+    {
+      "path": "scripts/tests/ios-share-recovery-host/source_checks.py",
+      "sha256": "f21b647a8e8e6ccda50bed0181d146fc60c559e89b1038faf65d81d9f0550597"
+    },
+    {
+      "path": "scripts/tests/privileged-approval-host/HostTests.swift",
+      "sha256": "5e3f973e58ec0b76bd68e2467b2b4647f8237b41e9325e330a80ac9f0f641e4f"
+    },
+    {
+      "path": "scripts/tests/privileged-approval-host/run.py",
+      "sha256": "e29a85feb1b98480e2e354de049bf8919b2f9d946cb0392cce5eb7fb4aeaf6cc"
+    },
+    {
+      "path": "scripts/tests/privileged-approval-host/source_checks.py",
+      "sha256": "68902fa304722b06980ab8c723688ec06a50b457f21056b5af24928713cb54ec"
+    },
+    {
+      "path": "scripts/tests/provider-ua-editor-host/HostTests.swift",
+      "sha256": "c1fc7fb1e560d86f07bc1c0cecfe632e8673dacf22f2dbd7323734e3d3a84754"
+    },
+    {
+      "path": "scripts/tests/provider-ua-editor-host/SaveIntegration.swift.template",
+      "sha256": "3f86ee1b92bf702227289f4e833597dc18892dbfc0a4f0ff6803abb2cd43e36e"
+    },
+    {
+      "path": "scripts/tests/provider-ua-editor-host/run.py",
+      "sha256": "246c2a8a52a82d4f99040ae0e5680039665c41a6732e2bec88d7821e2d400d29"
+    },
+    {
+      "path": "scripts/tests/provider-ua-editor-host/source_checks.py",
+      "sha256": "df8a3f4062090f0379278ce8418e2995da8e591c136a8d0d88d426acc394d9d2"
+    },
+    {
+      "path": "scripts/tests/r5-tool-integration-host/HostTests.swift",
+      "sha256": "2f19de1531a139ecfba786d18a1d3c1cfd01ce87860520dd4e7906bb73404d19"
+    },
+    {
+      "path": "scripts/tests/r5-tool-integration-host/run.py",
+      "sha256": "bb937cc4b84f4035b89f33b0e7a5dbd6c5dab382e999db6059369181aa2b6bbc"
+    },
+    {
+      "path": "scripts/tests/r5-tool-integration-host/source_checks.py",
+      "sha256": "98c17e32d24581a78183392e5e238f1dc788f8fd3c2a5c0401360328ffd1e73c"
+    },
+    {
+      "path": "scripts/tests/web-search-host/HostMocks.swift",
+      "sha256": "b9becfba7478c7dae4a99f275956a7eb9adaf5ce00b866a8ba0244743a2bf467"
+    },
+    {
+      "path": "scripts/tests/web-search-host/HostTests.swift",
+      "sha256": "caf02b1f925aa07033fda9724974726de3c2c10672dcc974bd5ce562a9bd140d"
+    },
+    {
+      "path": "scripts/tests/web-search-host/run.py",
+      "sha256": "36d45b0d1257b4fec90b560c8934e50b410c2f897d002308d24cb5f5d87d2f5c"
+    },
+    {
+      "path": "scripts/tests/web-search-host/source_checks.py",
+      "sha256": "fef13ed8acfead559ad7c41732e4474b1bd01b9ceef60a8e0c17440e5f585da4"
+    },
+    {
+      "path": "src/ios/Agent/Chat/AIChatViewModel+AgentLoop.swift",
+      "sha256": "fbb83de9636cb277a5d685f3cce2969c1e6b36fd59cb5acbee82f90cba7aa08d"
+    },
+    {
+      "path": "src/ios/Agent/Chat/AIChatViewModel+Attachments.swift",
+      "sha256": "f4fd75bad8b4b54040769e83e5ffc1d5541662f81b8ebe9eabe5d1a39c6bafab"
+    },
+    {
+      "path": "src/ios/Agent/Chat/AIChatViewModel+ConcurrentTools.swift",
+      "sha256": "fa834cc2bc0729574a845cd7a5f12d340b19cc349b3ce0324b2e6b6858621f9d"
+    },
+    {
+      "path": "src/ios/Agent/Chat/AIChatViewModel+Fallback.swift",
+      "sha256": "d08b1653fdfb1d144862ba5ad59b2bddf5480a6cd7da8838a6f715974003ba57"
+    },
+    {
+      "path": "src/ios/Agent/Chat/AIChatViewModel+FileTools.swift",
+      "sha256": "b57b69396541459b7ae6c59bdd262c84702ffc0727dcd916802ce364cabd90c2"
+    },
+    {
+      "path": "src/ios/Agent/Chat/AIChatViewModel+ToolDefinitions.swift",
+      "sha256": "87b1d7986145587c0501313b398285ff0ac36a7035d4ed7d6f4bd71add1472b0"
+    },
+    {
+      "path": "src/ios/Agent/Chat/AgentToolSwitch.swift",
+      "sha256": "1830bbedb42af8ef2a8863cc7bfd20721df9fb6b9158d446923ac4cbac2ebf28"
+    },
+    {
+      "path": "src/ios/Agent/Chat/ChatStore+SessionCRUD.swift",
+      "sha256": "e05c7f45b7469c2af081820bc550145ed7ad595a3952d03b2e7a1641a3c1a195"
+    },
+    {
+      "path": "src/ios/Agent/Chat/FileToolIO.swift",
+      "sha256": "a4ffffd72e9c9d43d6dab386293013530608ff6e9947d03a1b27e938e25b8bb1"
+    },
+    {
+      "path": "src/ios/Agent/Session/SoulStore.swift",
+      "sha256": "4aff90e5184e6b3c72ed3ef5c434cbf5247b172b4f0841d4212843279ce176c9"
+    },
+    {
+      "path": "src/ios/AgentWidget/AgentWidget.entitlements",
+      "sha256": "1582ad4fadab9e99a5ec72e5c1b035d898240b4d50dd3e8a16e5f5ef7f5b5ad0"
+    },
+    {
+      "path": "src/ios/Debug/DebugJSONRPC.swift",
+      "sha256": "2874f821bb8b791303142b65dfdc0b6a5d98bb5d47ce338815048ec344a4aa23"
+    },
+    {
+      "path": "src/ios/FileProvider/AppGroupChangeWatcher.swift",
+      "sha256": "ca0077fe5a7a3fd38b873fbc24a5a11c5c50a4dd368729e88e81d328800851bf"
+    },
+    {
+      "path": "src/ios/FileProvider/FPSyncTraceLog.swift",
+      "sha256": "5f505e660ffebd8c9fa8b1f0a4eb95356c586e5b877af5d79d2a462684588d95"
+    },
+    {
+      "path": "src/ios/FileProvider/FileProvider.entitlements",
+      "sha256": "1582ad4fadab9e99a5ec72e5c1b035d898240b4d50dd3e8a16e5f5ef7f5b5ad0"
+    },
+    {
+      "path": "src/ios/FileProvider/FileProviderBootHealth.swift",
+      "sha256": "ca20118ad4a4205db519026a8eb3f28099e2ab0754845d1d930c9d6566782bf5"
+    },
+    {
+      "path": "src/ios/FileProvider/FileProviderEnumerator.swift",
+      "sha256": "6f5290ddbe48d76e8d8eb9347c36a696b55148b1bdbb095d41fc52494a2ab48a"
+    },
+    {
+      "path": "src/ios/FileProvider/FileProviderExtension.swift",
+      "sha256": "9a2fc37b500f5ec8fe105b54bf155889aa600ff19c7d493befd5a4b3d92cf5b9"
+    },
+    {
+      "path": "src/ios/FileProvider/Info.plist",
+      "sha256": "2a4958cf179c7095081cbb74837fa50c24035c1fcb808c27d80ba7299a3ec984"
+    },
+    {
+      "path": "src/ios/Info.plist",
+      "sha256": "d173519f60c746df21877c69a75a177c7777b521928ea106d26d08e33f4a2af2"
+    },
+    {
+      "path": "src/ios/Localizable.xcstrings",
+      "sha256": "888d9e50563288db8b1902ea55506e90496fcf05a4f26cb8c444ed4390a1a6c5"
+    },
+    {
+      "path": "src/ios/Minis.entitlements",
+      "sha256": "730d9de104d8b541152e547f2e92ee867cf45ae644b3b3c889fe755e96e2498c"
+    },
+    {
+      "path": "src/ios/Minis.xcodeproj/project.pbxproj",
+      "sha256": "68eb6eb7f4a31640a8b23c0c43231c58c7c558478d221674807219b0b0f2518a"
+    },
+    {
+      "path": "src/ios/MinisApp.swift",
+      "sha256": "277ddefa5176722c26568f75c5df3f207d252dfafb40cc9d927c2b6083dd7b6c"
+    },
+    {
+      "path": "src/ios/MinisTests/Standalone/PendingShareRecoveryTests.swift",
+      "sha256": "972ee281226e620ba8d84106d087a35aaaf73dcf451b05adc4f4aa7cb255a721"
+    },
+    {
+      "path": "src/ios/MinisTests/Standalone/SessionPermissionModeTests.swift",
+      "sha256": "a97d411aa49312518801cfd0f0e2726e52eed58ad8496276bf030d3c81d8d981"
+    },
+    {
+      "path": "src/ios/MinisTests/Standalone/SystemPersonaOptInTests.swift",
+      "sha256": "68a90a4b21560322b90a700a97d7846cec1cb6e2793c85c6758a17f70d6c82e6"
+    },
+    {
+      "path": "src/ios/MinisTests/Standalone/WorkspaceFileIOTests.swift",
+      "sha256": "3a70aacffb971d88b49b584b72c80b1d80521970daaf1a3d0cf54eedca0a999e"
+    },
+    {
+      "path": "src/ios/Providers/MinisWebSearch.swift",
+      "sha256": "9343bec3b6556b2d986036b3419d2674acc281551ca0af2d4a38f86e64ad4131"
+    },
+    {
+      "path": "src/ios/Providers/OpenAI/OpenAIProvider.swift",
+      "sha256": "e8e1c31913f9122c7f2037795d33cf3108f32fd9ecf1f908ff44d89f953f386b"
+    },
+    {
+      "path": "src/ios/Providers/ProviderInstance.swift",
+      "sha256": "336949510a8e320f98678d37f00effabca7d4b5d6caeae9f51da643d2934ab15"
+    },
+    {
+      "path": "src/ios/ShareExtension/ShareExtension.entitlements",
+      "sha256": "1582ad4fadab9e99a5ec72e5c1b035d898240b4d50dd3e8a16e5f5ef7f5b5ad0"
+    },
+    {
+      "path": "src/ios/ShareExtension/ShareViewController.swift",
+      "sha256": "b07813065d804dec4cff7cae73e6f0ea3ade1c3e3bedbce4992e871d18fcffa3"
+    },
+    {
+      "path": "src/ios/ShareExtension/ShareViewModel.swift",
+      "sha256": "e3e3aa30edecf34dc856ce3d11a480e2c94303309d1daed96c1ba895740e650b"
+    },
+    {
+      "path": "src/ios/Shared/Config/ConfigRegistry+Builtins.swift",
+      "sha256": "7897beb4170aa14fd81f19283d5e0b589356aadc2a07b3f6d21437a4275b9e5a"
+    },
+    {
+      "path": "src/ios/Shared/DeepLinkRouter.swift",
+      "sha256": "ebd9e673d854ee08c929cc71ac06c1d209b1e5f7163a3c313c12fc9e2ef6b281"
+    },
+    {
+      "path": "src/ios/Shared/ExternalFileImporter.swift",
+      "sha256": "647a25c24328e81524316a57ff9193c21b3f884cf5f914b0c50ecdfab65f3d20"
+    },
+    {
+      "path": "src/ios/Shared/PendingShare.swift",
+      "sha256": "678890647e0d2ea2643a398ecf433a6325555379f1eaf77322447c8ca17402b7"
+    },
+    {
+      "path": "src/ios/Shared/Platform/AppDirectories.swift",
+      "sha256": "f9e2a225fd763d0d7c3e15f0c74ed1ff1a7e5c08e467bb31356abaa85496380a"
+    },
+    {
+      "path": "src/ios/Shared/ShareCoordinator.swift",
+      "sha256": "4d35655bb2473f64b06a95a4bd5f659aecf203f7619ded6a0784b41330d30e41"
+    },
+    {
+      "path": "src/ios/Shared/SharedContainerStore.swift",
+      "sha256": "00b1dccf0d6c88c1f62d6c5b9092cbcebc79e60b980b9db169f0d12b95ffed90"
+    },
+    {
+      "path": "src/ios/Views/Chat/AIChatView/AIChatView+ShareInjection.swift",
+      "sha256": "60f8dcf887bd06fd4bef1a16b90df55bf897a0a6cc511d5d331c17c4133eadca"
+    },
+    {
+      "path": "src/ios/Views/Chat/AIChatView/AIChatView.swift",
+      "sha256": "10c9c0bd5b07f8fd13a5e598f1a28cfdc24132cc2a414a7ff647b61f6f9481bc"
+    },
+    {
+      "path": "src/ios/Views/Chat/AIChatView/Floating/FloatingWindowChrome.swift",
+      "sha256": "35a6ac752aafcca76bf46917008216904ecd3fd597a0ab15c734741a4b56eb45"
+    },
+    {
+      "path": "src/ios/Views/Chat/AIChatView/Sheets/ProviderImportPrompt.swift",
+      "sha256": "6475bad8819ea7cc8036f547bb760e58b2b2fbb9f854e3356aad50e2ae618921"
+    },
+    {
+      "path": "src/ios/Views/Chat/AIChatView/Toolbar/ChatToolbarHost.swift",
+      "sha256": "00be44610eb1be1bed5772ebc70d15efa6dcd3d88d40379da3f5186be17923b9"
+    },
+    {
+      "path": "src/ios/Views/ContentView/ContentView+PendingShare.swift",
+      "sha256": "0400aedb441caa28bb8868cdf8172793e7d90880f7f1f107d04b0788c1f4d1f9"
+    },
+    {
+      "path": "src/ios/Views/ContentView/ContentView+SectionHeaders.swift",
+      "sha256": "a6eadc7386529910df3e42d68cd575d602f34f6d33fb5619869581e568242025"
+    },
+    {
+      "path": "src/ios/Views/ContentView/ContentView.swift",
+      "sha256": "f70f575db1e378fccc836f63d292e3daa5a57b621088200c57fb1c71c7f4c0c8"
+    },
+    {
+      "path": "src/ios/Views/ContentView/EngineeringFeatureReadback.swift",
+      "sha256": "2d2d5b72df407f7909efe5f74d9f2d6e001231aebe1a765646e999df02a453f6"
+    },
+    {
+      "path": "src/ios/Views/ContentView/PrivilegedOperations/PrivilegedApprovalCore.swift",
+      "sha256": "50d3ee2fce8e388b5591adbd6452d74a8403d4eed66c9a3795d4c653610ced3d"
+    },
+    {
+      "path": "src/ios/Views/ContentView/PrivilegedOperations/PrivilegedBridgeSettingsView.swift",
+      "sha256": "eee588715d9d0f0e4234d513554c02e1002feccbd1e12b387f0e4fceaea5aa30"
+    },
+    {
+      "path": "src/ios/Views/ContentView/PrivilegedOperations/PrivilegedSessionPolicy.swift",
+      "sha256": "353801310c3a7ca61e3d19a62ce5ed6f6342c966a41abc4792c3b9f87526ef96"
+    },
+    {
+      "path": "src/ios/Views/ContentView/Support/FoldAvoidance.swift",
+      "sha256": "61c0c563c3eff585b4c4d9821d89f10a25022102c40eebf5ed4c4ea196aef21f"
+    },
+    {
+      "path": "src/ios/Views/ContentView/Support/ToolbarVisibilityPriority.swift",
+      "sha256": "e997f4ff0dbc1bc17a489264f270ddfb69c4726bd81012eff184496c8f8eaa1b"
+    },
+    {
+      "path": "src/ios/Views/ContentView/Support/VerticalBarProbe.swift",
+      "sha256": "7b5fbd3870d1045bd360280d5f759538b10ad993bafd85f2e4f26f2ac171be36"
+    },
+    {
+      "path": "src/ios/Views/ContentView/WebSearchToolArguments.swift",
+      "sha256": "3c77a7fc70e4b47c1a262db8e9da2da1e6164d73d16b1e81ea75b353f9dc0d60"
+    },
+    {
+      "path": "src/ios/Views/Providers/ProviderInstanceDetailView.swift",
+      "sha256": "01cd6fae5d45284cc501c38b34f00e76d4f590e6de51665fa3adeda96e5c9a87"
+    },
+    {
+      "path": "src/ios/Views/Rootfs/FileBrowserView.swift",
+      "sha256": "53d3dfc1957a22066633e43704f5d19cc3594a3da266794c7820b2d09c03030c"
+    },
+    {
+      "path": "src/ios/Views/Settings/MountDetailView.swift",
+      "sha256": "51e03120270b3b9dfd6cfdce8bc9819cb3d142c2d704d4958df2d12ab91dc0f6"
+    },
+    {
+      "path": "src/ios/Views/Settings/SettingsSheet.swift",
+      "sha256": "531b514634ce3b89a45b5345f60bc41427c3c591cddccab987e008f992bcd3ce"
+    },
+    {
+      "path": "src/ios/Views/Settings/SharedFolderVisibility.swift",
+      "sha256": "e064ceef3a0c04e4a56975fa6bd8719b7960ce7677128a2997162a641d00e697"
+    },
+    {
+      "path": "src/ios/Views/Settings/SharedFoldersSettingsView.swift",
+      "sha256": "873e4b8ccb52da8a3e43cb3400325c5c9e4d2965de4aee816dff4fe040d390c4"
+    },
+    {
+      "path": "src/ios/Views/Settings/SoulSettingsView.swift",
+      "sha256": "b5539f400b297fa790b5359e53411d1b80d7c1b62d358a37037751c243c820cb"
+    },
+    {
+      "path": "src/ios/Views/Settings/ToolsSettingsView.swift",
+      "sha256": "efdc9b5222a6cb479fea0ae90a69b8b99e8b7062f46a02ed529a485db86260f4"
+    },
+    {
+      "path": "src/ios/default_mount/usr/local/bin/minis-ccache",
+      "sha256": "2951baed9bb73683666e9458e167c53e1dd6368f4760ae607665f6733fca6748"
+    },
+    {
+      "path": "src/ios/default_mount/usr/local/bin/minis-device",
+      "sha256": "2074e4750d6ad456a164111801e568299cd7460f5bd99e0a8b7e1f2e95091d38"
+    },
+    {
+      "path": "src/ios/default_mount/usr/local/bin/minis-engineer",
+      "sha256": "c09cc450c125bc8ce0dd524b55cf2fa0348b3cdd0ed7c4f36ee494f48415f541"
+    },
+    {
+      "path": "src/ios/default_mount/usr/local/bin/minis-engineering-mcp",
+      "sha256": "6d4df43d79daaca2c04989844d50b58768053d36a5e75c7e0715ffd23ce531a0"
+    },
+    {
+      "path": "src/ios/default_mount/usr/local/bin/minis-features",
+      "sha256": "95bd5b3257ffa2aa5793cf9ddc8faf8df5d5006f835f398725e1b4ee1b9c3fc1"
+    },
+    {
+      "path": "src/ios/default_mount/usr/local/bin/minis-migration",
+      "sha256": "d1ed3ededcb8db20b173d6e312e323a716131521aaa362a7c3c099429e4b3e8d"
+    },
+    {
+      "path": "src/ios/default_mount/usr/local/bin/minis-project",
+      "sha256": "5ffc9a2b13a57dbe25a74026e215f24b3c3e672fbbc406a4981c57c01b254eee"
+    }
+  ],
+  "parent_r5_candidate_tree": "d37c29f349c4a1f5c90bccaa9ce3aedcc80c2619",
+  "parent_r5_patch_sha256": "c19222e1f13ce495ea7008498bab464d04026d29b2690af879a3508f84bd01fc",
+  "schema": "minis-r6-share-route-r1-apple-source-v1"
+}

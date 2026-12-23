@@ -1,0 +1,120 @@
+diff --git a/src/ios/Shared/ShareCoordinator.swift b/src/ios/Shared/ShareCoordinator.swift
+index 4894b00..031b4b0 100644
+--- a/src/ios/Shared/ShareCoordinator.swift
++++ b/src/ios/Shared/ShareCoordinator.swift
+@@ -143,6 +143,35 @@ final class ShareCoordinator: ObservableObject {
+         importing.formUnion(mine.map { $0.record.id })
+         return mine
+     }
++    /// Stage files already in the shared container for a newly-created folder draft.
++    /// Each drop receives its own persistent record and immutable draft target.
++    @discardableResult
++    func stageLocalFolderShare(_ share: PendingShare, target: String) -> Bool {
++        guard target.hasPrefix("__new__") else {
++            shareLog.error("[Share] local_folder_drop_error code=targetMismatch")
++            return false
++        }
++        do {
++            let id = try SharedContainerStore.savePendingShare(share, target: target)
++            let record = try SharedContainerStore.loadRecord(id)
++            guard let progress = try SharedContainerStore.progress(record),
++                  progress.matches(sessionId: nil, draftId: target),
++                  progress.terminal.isEmpty else {
++                throw SharedContainerStore.StoreError.targetMismatch
++            }
++            if !records.contains(where: { $0.record.id == id }) {
++                records.append(PendingShareBuffer(record: record, targetSessionId: progress.target))
++            }
++            launchShareHandled = true
++            bufferVersion += 1
++            shareLog.info("[Share] local_folder_drop_staged items=\(share.items.count) target=\(target)")
++            return true
++        } catch {
++            shareLog.error("[Share] local_folder_drop_error code=\(SharedContainerStore.errorCode(error))")
++            return false
++        }
++    }
++
+     func endImport(_ id: UUID) {
+         importing.remove(id)
+         do {
+diff --git a/src/ios/Shared/SharedContainerStore.swift b/src/ios/Shared/SharedContainerStore.swift
+index b11d50d..a6ae765 100644
+--- a/src/ios/Shared/SharedContainerStore.swift
++++ b/src/ios/Shared/SharedContainerStore.swift
+@@ -204,6 +204,40 @@ enum SharedContainerStore {
+         try committedData.write(to: destination, options: .atomic)
+         return id
+     }
++    /// Atomically publish a new local-share record already addressed to one draft.
++    /// The receipt is written first; the record is the inbox-visible commit point.
++    @discardableResult
++    static func savePendingShare(_ share: PendingShare, target: String, id: UUID = UUID()) throws -> UUID {
++        try validate(share, files: true)
++        guard !target.isEmpty else { throw StoreError.targetMismatch }
++        let record = Record(id: id, share: share)
++        let recordData = try encode(record)
++        let receiptData = try encode(Progress(target: target, accepted: [], ownedPaths: [:]))
++        let recordURL = try url(id, "records")
++        let receiptURL = try url(id, "receipts")
++        do { _ = try read(recordURL); throw StoreError.conflictingID }
++        catch { guard absent(error) else { throw error } }
++        do { _ = try read(receiptURL); throw StoreError.conflictingID }
++        catch { guard absent(error) else { throw error } }
++        // Store the durable target first so no visible record is ever unbound.
++        try receiptData.write(to: receiptURL, options: .atomic)
++        do {
++            try recordData.write(to: recordURL, options: .atomic)
++        } catch {
++            // Remove only the exact regular receipt this transaction created,
++            // and only after proving no record was committed.
++            var noRecord = false
++            do { _ = try read(recordURL) }
++            catch { noRecord = absent(error) }
++            if noRecord, (try? isRegular(receiptURL)) == true,
++               (try? read(receiptURL)) == receiptData {
++                try? fm.removeItem(at: receiptURL)
++            }
++            throw error
++        }
++        return id
++    }
++
+     static func loadRecord(_ id: UUID) throws -> Record {
+         let record = try decode(Record.self, read(url(id, "records")))
+         guard record.id == id else { throw StoreError.invalidRecord }
+diff --git a/src/ios/Views/Chat/AIChatView/AIChatView.swift b/src/ios/Views/Chat/AIChatView/AIChatView.swift
+index b2b3c4c..9994070 100644
+--- a/src/ios/Views/Chat/AIChatView/AIChatView.swift
++++ b/src/ios/Views/Chat/AIChatView/AIChatView.swift
+@@ -495,7 +495,7 @@ struct AIChatView: View {
+     // (the original shared file is cleaned up right after ingestion).
+     @State var pendingProviderImport: PendingProviderImport?
+     @State var pendingShareRecovery: [ShareCoordinator.PendingShareBuffer] = []
+-    @State private var providerImportResult: String?
++    @State var providerImportResult: String?
+     /// [T-multi-select-share] The open share picker (long-press "Share…" or "…" → Share…).
+     @State var shareRequest: ChatShareRequest?
+     @State private var selectedPhotoItems: [PhotosPickerItem] = []
+diff --git a/src/ios/Views/ContentView/ContentView+SectionHeaders.swift b/src/ios/Views/ContentView/ContentView+SectionHeaders.swift
+index 5cfc55e..e6f78dd 100644
+--- a/src/ios/Views/ContentView/ContentView+SectionHeaders.swift
++++ b/src/ios/Views/ContentView/ContentView+SectionHeaders.swift
+@@ -483,10 +483,13 @@ extension ContentView {
+             return
+         }
+         let draftId = Self.makeNewSessionId()
+-        shareCoordinator.storeBuffer(PendingShare(items: fileNames.map { .init(kind: .attachment, value: $0) },
+-                                                  timestamp: Date()))
+-        // After storeBuffer: setBufferTarget only names an existing buffer.
+-        shareCoordinator.setBufferTarget(draftId)
++        let pending = PendingShare(items: fileNames.map { .init(kind: .attachment, value: $0) },
++                                   timestamp: Date())
++        guard shareCoordinator.stageLocalFolderShare(pending, target: draftId) else {
++            folderDropLogger.error("[FolderDrop] failed to persist a draft-targeted share folder=\(folderId)")
++            ShareFeedbackToast.show(String(localized: "Couldn't create the file."))
++            return
++        }
+         newChatInFolder(folderId, draftId: draftId)
+         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+         let name = folders.first(where: { $0.id == folderId })?.name ?? ""

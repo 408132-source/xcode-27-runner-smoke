@@ -1,0 +1,211 @@
+name: Minis current-chat share repair unsigned build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  GOTOOLCHAIN: go1.25.5
+  GOEXPERIMENT: nojsonv2
+  MINIS_JIT_EMIT: 'true'
+
+jobs:
+  apple:
+    if: github.repository == '408132-source/xcode-27-runner-smoke'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Verify and apply the frozen Share Route R1 source
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 --branch ios-v1.17-beta-build16 https://github.com/OpenMinis/OpenMinis.git upstream
+          test "$(git -C upstream rev-parse HEAD)" = 91901db77349579890c2449d607a19e93caf5274
+          echo '1dfaa5bcf906c0c1e1fe0069331dfee37aa251ace288fcd0a0188c3b53264c8e  share-route-r1-combined.patch' | shasum -a 256 -c -
+          echo 'aa420e34cc295ec07fc11bc26e2d38d580869001773cd0038169b47fc8d7fabe  share-final-source-manifest.json' | shasum -a 256 -c -
+          git -C upstream apply --check --index "$PWD/share-route-r1-combined.patch"
+          git -C upstream apply --index "$PWD/share-route-r1-combined.patch"
+          test "$(git -C upstream write-tree)" = 91cad892780d8f5055a3a67a1191b76b75a3609c
+          python3 -IB verify.py
+          python3 -IB share-verify.py upstream
+          python3 -IB feature_tests.py
+          python3 -IB mcp_protocol_tests.py
+          python3 -IB ssh_config_tests.py
+
+      - name: Run public scope, script, and Swift checks
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          printf 'Runner architecture: '; uname -m
+          sudo xcode-select --switch /Applications/Xcode_27.1.app/Contents/Developer
+          xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -O2 \
+            "$GITHUB_WORKSPACE/share-recorder-host-uname-test.c" \
+            -o "$RUNNER_TEMP/share-recorder-host-uname-test"
+          "$RUNNER_TEMP/share-recorder-host-uname-test"
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          printf 'Selected iOS SDK: %s\n' "$sdk"
+          python3 -c 'import sys; v=tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (27, 1) else 1)' "$sdk"
+          bash -n upstream/deps/build_ish.sh
+          for script in minis-device minis-engineer minis-engineering-mcp minis-features minis-migration minis-project; do
+            # Validate syntax without adding runner bytecode to the bundled mount.
+            python3 -IB -c 'from pathlib import Path; import sys; p=Path(sys.argv[1]); compile(p.read_bytes(), str(p), "exec")' "upstream/src/ios/default_mount/usr/local/bin/$script"
+          done
+          swiftc -swift-version 5 main.swift -o "$RUNNER_TEMP/public-scope-smoke"
+          "$RUNNER_TEMP/public-scope-smoke"
+          xcrun swiftc -swift-version 5 -D HANDOFF_HOST_TEST \
+            upstream/src/ios/Shared/PendingShare.swift \
+            upstream/src/ios/Shared/SharedContainerStore.swift \
+            share-tests.swift -o "$RUNNER_TEMP/share-store-tests"
+          "$RUNNER_TEMP/share-store-tests"
+          R73_ARCHIVE_TARGETS="$GITHUB_WORKSPACE/scripts/r73-aot-targets.json" \
+            python3 -I -B -m unittest discover -s "$GITHUB_WORKSPACE" -p 'test_archive_member_gate.py' -v
+
+      - name: Prepare public iOS native dependency toolchain
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          echo "Dependency setup started: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          df -h
+          git submodule update --init --recursive -- deps/ish
+          test "$(git -C deps/ish rev-parse HEAD)" = 8a61cd5d3a6e226d6a56cfd556123b8658225f69
+          test "$(sha256sum "$GITHUB_WORKSPACE/ios-jit-flush-candidate-r4.patch" | cut -d' ' -f1)" = 7f0511fbc5839c52d03000509fbf6a065bed643b4764fc13e24f6c1c0c668419
+          git -C deps/ish apply --unidiff-zero --check "$GITHUB_WORKSPACE/ios-jit-flush-candidate-r4.patch"
+          git -C deps/ish apply --unidiff-zero "$GITHUB_WORKSPACE/ios-jit-flush-candidate-r4.patch"
+          git -C deps/ish add -A
+          python3 "$GITHUB_WORKSPACE/verify_ish_jit_patch.py"
+          test -f deps/ish/asbestos/guest-arm64/gadgets-aarch64/entry.S
+          cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
+          brew install ninja llvm lld libarchive pkgconf meson go
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/r73-python"
+          "$RUNNER_TEMP/r73-python/bin/python3" -m pip install 'tqdm==4.67.1'
+          echo "$RUNNER_TEMP/r73-python/bin" >> "$GITHUB_PATH"
+          python3 --version
+          meson --version
+          ld.lld --version
+          go version
+          test "$(go env GOVERSION)" = 'go1.25.5'
+          if ! xcrun --sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --sdk iphoneos metal --version
+          echo "Dependency setup finished: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+      - name: Record and validate current R73 AOJIT images
+        run: |
+          set -euo pipefail
+          python3 scripts/r73_record_driver.py --phase record
+
+      - name: Build iSH for iOS
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          echo "build_ish started: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          bash deps/build_ish.sh
+          test -s deps/libs/libish_aot.a
+          evidence="$GITHUB_WORKSPACE/r73-aot-evidence"
+          test -d "$evidence"
+          listing="$RUNNER_TEMP/aot-archive-members.txt"
+          ar_stderr="$RUNNER_TEMP/aot-archive-ar-stderr.txt"
+          if xcrun ar -t deps/libs/libish_aot.a > "$listing" 2> "$ar_stderr"; then
+            ar_status=0
+          else
+            ar_status=$?
+          fi
+          printf '%s\n' "$ar_status" > "$evidence/aot-archive-ar-exit.txt"
+          cp "$listing" "$evidence/aot-archive-members.txt"
+          cp "$ar_stderr" "$evidence/aot-archive-ar-stderr.txt"
+          gate_report="$RUNNER_TEMP/aot-archive-member-gate.json"
+          if python3 -I -B "$GITHUB_WORKSPACE/archive_member_gate.py" \
+            --targets "$GITHUB_WORKSPACE/scripts/r73-aot-targets.json" \
+            --listing "$listing" --ar-exit-code "$ar_status" > "$gate_report"; then
+            gate_status=0
+          else
+            gate_status=$?
+          fi
+          cp "$gate_report" "$evidence/aot-archive-member-gate.json"
+          cat "$gate_report"
+          test "$gate_status" -eq 0
+          echo "build_ish and exact archive-member gate finished: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+      - name: Prove recorded ABI against the actual iOS compilation
+        run: |
+          set -euo pipefail
+          python3 scripts/r73_record_driver.py --phase abi
+
+      - name: Build LAME for iOS
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          echo "build_lame started: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          bash deps/build_lame.sh
+          echo "build_lame finished: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+      - name: Build FFmpeg for iOS
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          echo "build_ffmpeg started: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          bash deps/build_ffmpeg.sh
+          echo "build_ffmpeg finished: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+      - name: Build rclone for iOS
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          echo "build_rclone_ios started: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          bash deps/build_rclone_ios.sh
+          echo "build_rclone_ios finished: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+      - name: Build unsigned iOS development app
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          flags=()
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          if ! python3 -c 'import sys; v=tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (27, 1) else 1)' "$sdk"; then
+            flags+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) MINIS_LEGACY_SDK')
+          fi
+          xcodebuild -project src/ios/Minis.xcodeproj \
+            -scheme Minis \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            ${flags[@]+"${flags[@]}"} build
+          app="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/Minis.app"
+          test -s "$app/Minis"
+          xcrun dwarfdump --uuid "$app/Minis"
+          python3 ../scripts/r73_aot_verify.py verify-app --macho "$app/Minis" --targets ../scripts/r73-aot-targets.json --abi-report ../r73-aot-evidence/abi/abi-report.json --out ../r73-aot-evidence/linked-app.json
+          python3 "$GITHUB_WORKSPACE/share-artifact-verify.py" "$app" \
+            "$RUNNER_TEMP/share-apple-receipt.json" "$PWD"
+          mkdir -p "$RUNNER_TEMP/export/Payload"
+          ditto "$app" "$RUNNER_TEMP/export/Payload/Minis.app"
+          cd "$RUNNER_TEMP/export"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/Minis-unsigned.zip"
+          shasum -a 256 "$RUNNER_TEMP/Minis-unsigned.zip"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: minis-r73-preserve-r6-unsigned
+          path: |
+            ${{ runner.temp }}/Minis-unsigned.zip
+            ${{ runner.temp }}/share-apple-receipt.json
+          retention-days: 3
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: r73-aot-static-evidence
+          path: r73-aot-evidence/
+          retention-days: 3
+          if-no-files-found: warn

@@ -1,0 +1,253 @@
+diff --git a/asbestos/asbestos.c b/asbestos/asbestos.c
+index 061fa99d..3d828ad5 100644
+--- a/asbestos/asbestos.c
++++ b/asbestos/asbestos.c
+@@ -384,0 +385,106 @@ static void fiber_resize_hash(struct asbestos *asbestos, size_t new_size);
++#if defined(ISH_JIT) && ISH_JIT_REGION_FLUSH
++#include <pthread.h>
++#include <unistd.h>
++// Stop all guest execution before dropping blocks and reusing native code bytes.
++static struct list all_asbestos = LIST_INITIALIZER(all_asbestos);
++static pthread_mutex_t all_asbestos_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_mutex_t world_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t world_cond = PTHREAD_COND_INITIALIZER;
++static unsigned world_users;
++static bool flush_wanted;
++static bool flush_active;
++static _Atomic uint64_t st_flushes;
++static __thread unsigned world_depth;
++static __thread int world_cancel_state;
++static __thread int world_cancel_type;
++static __thread bool world_cancel_disabled;
++static void world_restore_cancel(void) {
++    if (!world_cancel_disabled) return;
++    int old_state = world_cancel_state;
++    int old_type = world_cancel_type;
++    world_cancel_disabled = false;
++    pthread_setcanceltype(old_type, NULL);
++    pthread_setcancelstate(old_state, NULL);
++    if (old_state == PTHREAD_CANCEL_ENABLE) pthread_testcancel();
++}
++static void world_enter(struct asbestos *asbestos) {
++    if (world_depth) {
++        world_depth++;
++        // A re-entrant run may target a different, previously unused address
++        // space. The outer world user keeps flush from starting while it joins.
++        pthread_mutex_lock(&all_asbestos_lock);
++        if (!asbestos->flush_registered) {
++            list_add(&all_asbestos, &asbestos->all_link);
++            asbestos->flush_registered = true;
++        }
++        pthread_mutex_unlock(&all_asbestos_lock);
++        return;
++    }
++    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &world_cancel_state);
++    pthread_setcanceltype(PTHREAD_CANCEL_DEFERRED, &world_cancel_type);
++    world_cancel_disabled = true;
++    pthread_mutex_lock(&world_lock);
++    while (flush_wanted) pthread_cond_wait(&world_cond, &world_lock);
++    world_users++;
++    world_depth = 1;
++    pthread_mutex_unlock(&world_lock);
++    // Address spaces with no guest execution have no JIT blocks; publish only
++    // immediately before their first execution, while counted in world_users.
++    pthread_mutex_lock(&all_asbestos_lock);
++    if (!asbestos->flush_registered) {
++        list_add(&all_asbestos, &asbestos->all_link);
++        asbestos->flush_registered = true;
++    }
++    pthread_mutex_unlock(&all_asbestos_lock);
++}
++void jit_flush_request(void) {
++    pthread_mutex_lock(&world_lock);
++    flush_wanted = true;
++    pthread_mutex_unlock(&world_lock);
++}
++static void asbestos_drop_all_blocks(struct asbestos *asbestos) {
++    lock(&asbestos->lock);
++    for (size_t i=0; i<asbestos->hash_size; i++) {
++        struct fiber_block *block,*tmp;
++        if (list_null(&asbestos->hash[i])) continue;
++        list_for_each_entry_safe(&asbestos->hash[i],block,tmp,chain)
++            fiber_block_free(asbestos,block);
++    }
++    fiber_free_jetsam(asbestos);
++    asbestos->invalidate_gen++;
++    unlock(&asbestos->lock);
++    jit_asbestos_free(asbestos);
++}
++static void world_leave(void) {
++    if (!world_depth) return;
++    if (--world_depth) return;
++    pthread_mutex_lock(&world_lock);
++    if (!world_users) { pthread_mutex_unlock(&world_lock); world_restore_cancel(); return; }
++    world_users--;
++    if (!flush_wanted) { pthread_mutex_unlock(&world_lock); world_restore_cancel(); return; }
++    if (world_users || flush_active) {
++        while (flush_wanted) pthread_cond_wait(&world_cond, &world_lock);
++        pthread_mutex_unlock(&world_lock);
++        world_restore_cancel();
++        return;
++    }
++    // Closing gate and observing world_users==0 happen under the same lock
++    // used by world_enter, eliminating the cross-atomic stale-read window.
++    flush_active = true;
++    pthread_mutex_unlock(&world_lock);
++    pthread_mutex_lock(&all_asbestos_lock);
++    struct asbestos *asbestos;
++    list_for_each_entry(&all_asbestos,asbestos,all_link)
++        asbestos_drop_all_blocks(asbestos);
++    pthread_mutex_unlock(&all_asbestos_lock);
++    jit_region_reset();
++    atomic_fetch_add_explicit(&st_flushes,1,memory_order_relaxed);
++    pthread_mutex_lock(&world_lock);
++    flush_wanted = false;
++    flush_active = false;
++    pthread_cond_broadcast(&world_cond);
++    pthread_mutex_unlock(&world_lock);
++    world_restore_cancel();
++}
++#endif
++
+@@ -398,0 +505,10 @@ void asbestos_free(struct asbestos *asbestos) {
++#if defined(ISH_JIT) && ISH_JIT_REGION_FLUSH
++    int free_cancel_state, free_cancel_type;
++    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &free_cancel_state);
++    pthread_setcanceltype(PTHREAD_CANCEL_DEFERRED, &free_cancel_type);
++    pthread_mutex_lock(&all_asbestos_lock);
++    if (asbestos->flush_registered) {
++        list_remove(&asbestos->all_link);
++        asbestos->flush_registered = false;
++    }
++#endif
+@@ -413,0 +530,6 @@ void asbestos_free(struct asbestos *asbestos) {
++#if defined(ISH_JIT) && ISH_JIT_REGION_FLUSH
++    pthread_mutex_unlock(&all_asbestos_lock);
++    pthread_setcanceltype(free_cancel_type, NULL);
++    pthread_setcancelstate(free_cancel_state, NULL);
++    if (free_cancel_state == PTHREAD_CANCEL_ENABLE) pthread_testcancel();
++#endif
+@@ -1295,0 +1418,3 @@ int cpu_run_to_interrupt(struct cpu_state *cpu, struct tlb *tlb) {
++#if defined(ISH_JIT) && ISH_JIT_REGION_FLUSH
++    world_enter(asbestos);
++#endif
+@@ -1300,0 +1426,3 @@ int cpu_run_to_interrupt(struct cpu_state *cpu, struct tlb *tlb) {
++#if defined(ISH_JIT) && ISH_JIT_REGION_FLUSH
++    world_leave();
++#endif
+diff --git a/asbestos/asbestos.h b/asbestos/asbestos.h
+index 0f0027bc..c23715df 100644
+--- a/asbestos/asbestos.h
++++ b/asbestos/asbestos.h
+@@ -6,0 +7 @@
++#include "util/macopt.h"
+@@ -52,0 +54,5 @@ struct asbestos {
++#if ISH_JIT_REGION_FLUSH
++    // Keep the pre-existing prefix identical for macOS recording and iOS AOT.
++    struct list all_link;   // protected by all_asbestos_lock
++    bool flush_registered; // lazy registration, after counted guest entry
++#endif
+diff --git a/asbestos/guest-arm64/jit.c b/asbestos/guest-arm64/jit.c
+index 7f5d672a..064efef7 100644
+--- a/asbestos/guest-arm64/jit.c
++++ b/asbestos/guest-arm64/jit.c
+@@ -89,0 +90,4 @@ static _Atomic bool region_full;   // an allocation failed: what came after runs
++#if ISH_JIT_REGION_FLUSH
++static size_t region_start;              // preserved exit/entry stubs before reusable code
++static _Atomic unsigned region_flushes;
++#endif
+@@ -133,0 +138,5 @@ static uint8_t *region_alloc(size_t bytes) {
++#if ISH_JIT_REGION_FLUSH
++        // Recordings retain code pointers and cannot tolerate region reuse.
++        if (region_start && !getenv("ISH_JIT_RECORD"))
++            jit_flush_request();
++#endif
+@@ -138 +146,0 @@ static uint8_t *region_alloc(size_t bytes) {
+-
+@@ -2365,0 +2374,30 @@ static unsigned mod_next_cap;
++#if ISH_JIT_REGION_FLUSH
++static void jit_clear_cm_diag(void);
++// Called only after asbestos.c has stopped every guest thread and freed all
++// per-address-space blocks. The static exit stubs before region_start survive.
++void jit_region_reset(void) {
++    pthread_mutex_lock(&reg_lock);
++    for (unsigned i = 0; reg_table && i < REG_BUCKETS; i++) {
++        struct reg_entry *r = reg_table[i];
++        reg_table[i] = NULL;
++        while (r) {
++            struct reg_entry *next = r->next;
++            free(r->seg);
++            free(r);
++            r = next;
++        }
++    }
++    for (unsigned m = 0; mod_next_idx && m < mod_next_cap; m++)
++        mod_next_idx[m] = 0;
++    pthread_mutex_unlock(&reg_lock);
++    pthread_mutex_lock(&loopmap_lock);
++    nloopmaps = 0;
++    pthread_mutex_unlock(&loopmap_lock);
++#if ISH_JIT_REGION_FLUSH
++    jit_clear_cm_diag();
++#endif
++    atomic_store_explicit(&region_used, region_start, memory_order_release);
++    atomic_store_explicit(&region_full, false, memory_order_release);
++    atomic_fetch_add_explicit(&region_flushes, 1, memory_order_relaxed);
++}
++#endif
+@@ -3123,0 +3162,6 @@ static size_t cm_nsegs, cm_capsegs;
++#if ISH_JIT_REGION_FLUSH
++static void jit_clear_cm_diag(void) {
++    pthread_mutex_lock(&cm_lock);
++    cm_nsegs = 0;    pthread_mutex_unlock(&cm_lock);
++}
++#endif
+@@ -3524 +3568,6 @@ size_t jit_describe(char *buf, size_t size) {
+-    if (jit_on && !aot_only)
++    if (jit_on && !aot_only) {
++#if ISH_JIT_REGION_FLUSH
++        OUT("code region: %.1f of %u MB used%s, started over %u times\n",
++            (region_full ? REGION_SIZE : (size_t) region_used) / 1048576.0, REGION_SIZE >> 20,
++            region_full ? " (full: blocks compiled since run as gadgets)" : "", region_flushes);
++#else
+@@ -3527,0 +3577,2 @@ size_t jit_describe(char *buf, size_t size) {
++#endif
++    }
+@@ -3640,0 +3692,4 @@ static void jit_init(void) {
++#if ISH_JIT_REGION_FLUSH
++        // The initial exit/entry stubs must survive every later code-region reset.
++        region_start = atomic_load_explicit(&region_used, memory_order_acquire);
++#endif
+diff --git a/asbestos/guest-arm64/jit.h b/asbestos/guest-arm64/jit.h
+index cc9d46ac..dc2ba71c 100644
+--- a/asbestos/guest-arm64/jit.h
++++ b/asbestos/guest-arm64/jit.h
+@@ -36 +35,0 @@
+-
+@@ -39,0 +39 @@
++#include "util/macopt.h"
+@@ -80,0 +81,7 @@ void jit_asbestos_free(struct asbestos *asbestos);
++#if ISH_JIT_REGION_FLUSH
++// Request a flush after a code allocation fails. The world gate serializes
++// this request with guest entry on the same mutex.
++void jit_flush_request(void);
++// Called only after the global barrier has drained every guest execution.
++void jit_region_reset(void);
++#endif
+diff --git a/util/macopt.h b/util/macopt.h
+new file mode 100644
+index 00000000..f907c878
+--- /dev/null
++++ b/util/macopt.h
+@@ -0,0 +1,11 @@
++#ifndef ISH_JIT_REGION_FLUSH_H
++#define ISH_JIT_REGION_FLUSH_H
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
++#if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && defined(GUEST_ARM64) && defined(ISH_JIT) && !defined(ISH_JIT_NO_EMIT)
++#define ISH_JIT_REGION_FLUSH 1
++#else
++#define ISH_JIT_REGION_FLUSH 0
++#endif
++#endif
