@@ -1,0 +1,22 @@
+name: xcode-27 runner smoke test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - name: Report runner and Xcode
+        run: |
+          set -euo pipefail
+          printf 'runner=%s arch=%s os=%s\n' "$RUNNER_NAME" "$RUNNER_ARCH" "$RUNNER_OS"
+          uname -m
+          test -d /Applications/Xcode_27.1.app/Contents/Developer
+          DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer xcodebuild -version
+          sdk=$(DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer xcrun --sdk iphoneos --show-sdk-version)
+          printf 'iOS SDK: %s\n' "$sdk"
+          python3 -c 'import sys; v=tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (27, 1) else 1)' "$sdk"
