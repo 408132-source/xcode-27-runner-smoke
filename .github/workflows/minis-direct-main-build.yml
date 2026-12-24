@@ -1,0 +1,91 @@
+name: Minis official-main direct build (AOT and JIT)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  GOTOOLCHAIN: go1.25.5
+  GOEXPERIMENT: nojsonv2
+
+jobs:
+  apple:
+    name: ${{ matrix.mode }}
+    runs-on: xcode-27
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [release-aot, debug-jit]
+    env:
+      MINIS_JIT_EMIT: ${{ matrix.mode == 'debug-jit' && 'true' || 'false' }}
+      BUILD_TYPE: ${{ matrix.mode == 'debug-jit' && 'debug' || 'release' }}
+    steps:
+      - name: Checkout official main with submodules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Select Xcode 27.1 and report toolchain
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch /Applications/Xcode_27.1.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          test "$(uname -m)" = arm64
+
+      - name: Install native build tools
+        run: |
+          set -euo pipefail
+          brew install ninja llvm lld libarchive pkgconf meson go
+          go version
+          test "$(go env GOVERSION)" = 'go1.25.5'
+          if ! xcrun --sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --sdk iphoneos metal --version
+
+      - name: Build LAME
+        run: bash deps/build_lame.sh
+
+      - name: Build FFmpeg
+        run: bash deps/build_ffmpeg.sh
+
+      - name: Build iSH with selected JIT mode
+        run: |
+          set -euo pipefail
+          if [ "$BUILD_TYPE" = debug ]; then
+            MINIS_JIT_EMIT=true bash deps/build_ish.sh debug
+          else
+            MINIS_JIT_EMIT=false bash deps/build_ish.sh release
+          fi
+          test -s deps/libs/libish.a
+          test -s deps/libs/libish_aot.a
+
+      - name: Prepare Alpine rootfs
+        run: bash deps/prepare_alpine_rootfs.sh
+
+      - name: Build rclone
+        run: bash deps/build_rclone_ios.sh
+
+      - name: Build unsigned Minis app
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/Minis-${{ matrix.mode }}"
+          xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            CONFIGURATION_BUILD_DIR="$out" CODE_SIGNING_ALLOWED=NO \
+            MINIS_JIT_EMIT="$MINIS_JIT_EMIT" build
+          test -d "$out/Minis.app"
+          printf '%s\n' "$MINIS_JIT_EMIT" > "$out/Minis.app/MINIS_JIT_EMIT.build-value"
+
+      - name: Upload unsigned app and build log
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: minis-${{ matrix.mode }}-unsigned
+          path: ${{ runner.temp }}/Minis-${{ matrix.mode }}
+          if-no-files-found: error
