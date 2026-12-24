@@ -202,6 +202,19 @@ extension AIChatViewModel {
             ))
         }
 
+        if Self.toolEnabled(.webSearch) {
+            tools.append(AgentToolDefinition(
+                name: "web_search",
+                description: "Search the web through the selected model source using the official OpenAI Responses web_search tool only. This is available only for an official OpenAI Responses API provider; it never switches providers, follows redirects, or retries for payment. Results must include HTTPS citations; otherwise the tool reports unavailable. If the search source or this switch changes, search again.",
+                parameters: [
+                    "tool_title": AgentToolParam(type: .string, description: "A concise 5-10 word summary shown to the user, in the user's language."),
+                    "query": AgentToolParam(type: .string, description: "The focused web search query. Do not include API keys, passwords, or other secrets."),
+                ],
+                required: ["tool_title", "query"],
+                propertyOrdering: ["tool_title", "query"]
+            ))
+        }
+
         // [T-tools-granular-switches] Settings › Tools › Browser Use off ⇒
         // browser_use is not in the schema at all (it is declared in the base
         // list above so its position is unchanged when on). A helper inherits
@@ -255,6 +268,10 @@ extension AIChatViewModel {
         if userAskExposed {
             tools.append(Self.userAskToolDefinition)
         }
+
+        // Session permission is the final schema gate. It is additive and
+        // defaults to inherit, so existing sessions keep legacy behavior.
+        tools.removeAll { !sessionPermissionProfile.allows(toolName: $0.name) }
 
         return tools
     }

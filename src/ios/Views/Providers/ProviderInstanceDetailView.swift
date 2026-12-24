@@ -710,18 +710,44 @@ struct ProviderInstanceDetailView: View {
 
     private func customUserAgentSection(_ instance: ProviderInstance) -> some View {
         Section {
-            SettingsFormField(AppLocalized("Default"), text: $editingCustomUserAgent,
-                              name: Text(AppLocalized("Custom User-Agent")))
-                .monospacedInput(editingCustomUserAgent)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .onAppear { editingCustomUserAgent = instance.customUserAgent ?? "" }
-                .onSubmit { saveCustomUserAgent(instance) }
-                .onDisappear { saveCustomUserAgent(instance) }
+            Picker(selection: Binding(
+                get: {
+                    let raw = instance.customUserAgent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    return raw.isEmpty ? ProviderUserAgentMode.minisDefault : .custom
+                },
+                set: { mode in
+                    var updated = instance
+                    switch mode {
+                    case .minisDefault:
+                        updated.customUserAgent = nil
+                    case .custom:
+                        // Seed a non-empty editable value so the selector does
+                        // not immediately collapse back to Minis default.
+                        updated.customUserAgent = instance.effectiveCustomUserAgent ?? MinisUserAgent.default
+                    }
+                    store.updateInstance(updated)
+                }
+            )) {
+                ForEach(ProviderUserAgentMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            } label: {
+                Text(AppLocalized("User-Agent mode"))
+            }
+            if instance.effectiveCustomUserAgent != nil {
+                SettingsFormField(AppLocalized("Custom"), text: $editingCustomUserAgent,
+                                  name: Text(AppLocalized("User-Agent")))
+                    .monospacedInput(editingCustomUserAgent)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onAppear { editingCustomUserAgent = instance.customUserAgent ?? "" }
+                    .onSubmit { saveCustomUserAgent(instance) }
+                    .onDisappear { saveCustomUserAgent(instance) }
+            }
         } header: {
-            Text(AppLocalized("Custom User-Agent"))
+            Text(AppLocalized("User-Agent"))
         } footer: {
-            Text(AppLocalized("Override the User-Agent header sent to this endpoint. Leave empty to use the Minis default. Useful for relays that only accept specific clients (e.g. \"claude-cli/1.0\")."))
+            Text(AppLocalized("Minis default is recommended. Custom values are only used for compatible custom-base relay endpoints; OAuth and identity-locked providers keep their required client identity."))
         }
     }
 

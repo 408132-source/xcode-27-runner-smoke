@@ -1,15 +1,14 @@
 # AOJIT images
 
-`aot_<name>.S` files here are AOT images for the iSH ARM64 JIT: the
-translations of one guest module, recorded ahead of time and linked into the
-app (`deps/build_aot.sh` → `deps/libs/libish_aot.a`, force-loaded by the Minis
-target). The app turns them on with **Rootfs Management → AOJIT** (off by
-default); `libish` is built AOT-only (`-Djit=true -Djit_emit=false`), so
-nothing is translated at run time and no executable memory is mapped.
+## Available Modes
 
-The `.S` files are gitignored — together they are ~1 GB of assembly. Put them
-back here before running `deps/build_ish.sh` (or `deps/build_aot.sh` alone);
-without them the app still builds, with an empty `libish_aot.a`.
+- **Release (default):** `MINIS_JIT_EMIT` is false; no executable region is mapped. This is AOT-only when images exist, otherwise the gadget fallback. It does not request runtime executable memory.
+- **Developer runtime JIT:** run `MINIS_JIT_EMIT=true ./deps/build_ish.sh debug`, then build the app with Xcode Debug. This compiles the native translator and selects the iOS dual-mapped code region at the next Shell start when the app's Runtime JIT setting is enabled.
+
+Both choices keep `-Djit=true`. `MINIS_JIT_EMIT=true` is refused unless `build_ish.sh` receives `debug`. Runtime status from `jit_describe` is authoritative; if the build lacks code emission, an enabled preference still reports AOT-only/off rather than claiming JIT. Dynamic code execution is developer-build-only until a signed iOS build and device runtime verify the dual-map path. AOT images and the separate AOJIT toggle remain independent.
+
+The app enables AOJIT by default (`AOJITEnabledDefaultsKey` is read as true when unset); the user can turn it off independently of dynamic JIT. `libish` is built AOT-only in the default Release configuration and runs linked images without emitting new code. A developer build may opt into runtime code emission as described below.
+
 
 ## Images
 

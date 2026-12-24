@@ -11,6 +11,22 @@ enum ImageEndpointMode: String, Codable, Hashable, CaseIterable {
     case chatCompletions = "chat_completions"
 }
 
+/// Explicit UI mode for a provider's optional custom User-Agent.
+/// The stored value remains `ProviderInstance.customUserAgent` for backward
+/// compatibility; selecting default clears it, selecting custom preserves the
+/// editable field. OAuth/identity-locked providers never expose this selector.
+enum ProviderUserAgentMode: String, CaseIterable, Hashable {
+    case minisDefault = "minis_default"
+    case custom
+
+    var title: String {
+        switch self {
+        case .minisDefault: return AppLocalized("Minis default")
+        case .custom: return AppLocalized("Custom")
+        }
+    }
+}
+
 /// A configured provider source (type + credential + label).
 /// Multiple instances of the same type are allowed (e.g. two Anthropic accounts).
 struct ProviderInstance: Identifiable, Codable, Hashable {

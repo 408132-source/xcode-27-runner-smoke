@@ -57,6 +57,21 @@ done
 ARCHS="arm64"
 IOS_DEPLOYMENT_TARGET="14.0"
 
+# Runtime code emission is deliberately opt-in and limited to developer builds.
+# AOT-only remains the safe default: it never maps executable memory. The iSH
+# ARM64 JIT backend uses an iOS dual mapping, but actual runtime support still
+# has to be verified on a signed device build before claiming JIT works.
+JIT_EMIT="${MINIS_JIT_EMIT:-false}"
+case "$JIT_EMIT" in
+    1|true|TRUE|yes|YES|on|ON) JIT_EMIT="true" ;;
+    0|false|FALSE|no|NO|off|OFF) JIT_EMIT="false" ;;
+    *) echo "MINIS_JIT_EMIT must be true/false (received: $JIT_EMIT)" >&2; exit 1 ;;
+esac
+if [ "$JIT_EMIT" = "true" ] && [ "$BUILD_TYPE" != "debug" ]; then
+    echo "Runtime JIT code emission is developer-build only; use 'debug' or leave MINIS_JIT_EMIT=false." >&2
+    exit 1
+fi
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -248,11 +263,10 @@ build_ish() {
     if [ ! -f "$BUILD_DIR/build.ninja" ]; then
         log_info "Configuring meson build..."
 
-        # [T-ios-aojit] -Djit=true -Djit_emit=false: the AOT-only runtime. It
-        # never maps executable memory (no JIT entitlement needed); it only
-        # installs translations from AOT images linked into the app
-        # (libish_aot.a). With no image, or with AOJIT switched off in the
-        # app (the default), blocks run on the gadget engine as before.
+        # -Djit_emit=false (the default) is AOT-only and never maps executable
+        # memory. A developer can opt into dynamic translation with
+        # MINIS_JIT_EMIT=true ./deps/build_ish.sh debug; release builds refuse
+        # that option. iOS dual-map capability still requires device validation.
         meson setup "$BUILD_DIR" \
             --cross-file "$CROSS_FILE" \
             --buildtype="$MESON_BUILDTYPE" \
@@ -263,7 +277,7 @@ build_ish() {
             -Dengine=asbestos \
             -Dguest_arch=arm64 \
             -Djit=true \
-            -Djit_emit=false
+            -Djit_emit="$JIT_EMIT"
     else
         # Reconfigure both options: an existing build-ios/ from before
         # b_ndebug was introduced would otherwise keep asserts enabled.
@@ -272,7 +286,7 @@ build_ish() {
             --buildtype="$MESON_BUILDTYPE" \
             -Db_ndebug="$MESON_NDEBUG" \
             -Djit=true \
-            -Djit_emit=false
+            -Djit_emit="$JIT_EMIT"
     fi
 
     # Build libraries

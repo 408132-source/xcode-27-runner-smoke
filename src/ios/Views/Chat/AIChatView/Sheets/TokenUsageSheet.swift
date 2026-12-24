@@ -95,6 +95,118 @@ struct TokenUsageSheet: View {
     }
 }
 
+/// Compact live context/token/AOJIT summary attached to the existing composer.
+/// Runtime reports are sampled off the main actor and only while this chat is
+/// visible; no Shell command is started and no AOJIT setting is changed.
+struct LiveRunDashboard: View {
+    @ObservedObject var vm: AIChatViewModel
+    @Binding var showTokenUsage: Bool
+    @State private var aojitReport: String?
+
+    private var runtimeStatus: AOJITRuntimeStatus? {
+        aojitReport.map(AOJITRuntimeStatus.init(report:))
+    }
+
+    var body: some View {
+        let snapshot = vm.liveRunSnapshot
+        Button { showTokenUsage = true } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Circle().fill(phaseColor(snapshot.phase)).frame(width: 6, height: 6)
+                    Text(snapshot.phase.label).font(.caption.weight(.semibold))
+                    if let model = snapshot.modelName {
+                        Text(model).font(.caption2).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle).frame(maxWidth: 130, alignment: .leading)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chart.bar.xaxis").font(.caption2).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    Text("Context \(snapshot.contextSummary)")
+                    Spacer(minLength: 4)
+                    Text(snapshot.tokenSummary)
+                }
+                .font(.caption2.monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.7)
+                HStack(spacing: 4) {
+                    Image(systemName: "cpu").accessibilityHidden(true)
+                    Text("AOJIT · \(runtimeModeText)")
+                    Spacer(minLength: 3)
+                    Text(runtimeTelemetryText).lineLimit(1).minimumScaleFactor(0.65)
+                }
+                .font(.caption2)
+                Text("Shell counters since boot · sampled blocks, not speedup")
+                    .font(.system(size: 9)).foregroundStyle(.tertiary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(snapshot.phase.label), context \(snapshot.contextSummary), \(snapshot.tokenSummary), AOJIT \(runtimeModeText), \(runtimeTelemetryText)")
+        .task(id: vm.isProcessing) {
+            while !Task.isCancelled {
+                var report: String?
+                if ISHKernel.shared.isBooted {
+                    report = await Task.detached(priority: .utility) { ISHKernel.aojitStatusReport() }.value
+                }
+                guard !Task.isCancelled else { return }
+                let trimmed = report?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let next = (trimmed?.isEmpty == false) ? trimmed : nil
+                if aojitReport != next { aojitReport = next }
+                try? await Task.sleep(for: .seconds(vm.isProcessing ? 5 : 30))
+            }
+        }
+    }
+
+    private var runtimeModeText: String {
+        guard let status = runtimeStatus else { return "Shell not running / not connected" }
+        switch status.mode {
+        case .jit:
+            return "JIT runtime · AOT \(aotSetting(status.aotEnabled))"
+        case .aotOnly:
+            switch status.aotEnabled {
+            case true: return "AOT-only · images enabled"
+            case false: return "AOT-only · images disabled"
+            case nil: return "AOT-only · AOT unknown"
+            }
+        case .off: return "Runtime off"
+        case .unknown: return "Unknown"
+        }
+    }
+
+    private var runtimeTelemetryText: String {
+        guard let status = runtimeStatus,
+              let blocks = status.translatedOrLookedUpBlocks,
+              let installs = status.aotInstalls, blocks > 0 else { return "No sample yet" }
+        let moved = status.movedAOTInstalls.map(TokenCountFormatter.short) ?? "—"
+        return "AOT \(TokenCountFormatter.short(installs)) · blocks \(TokenCountFormatter.short(blocks)) · moved \(moved)"
+    }
+
+    private func aotSetting(_ enabled: Bool?) -> String {
+        switch enabled {
+        case true: return "enabled"
+        case false: return "disabled"
+        case nil: return "unknown"
+        }
+    }
+
+    private func phaseColor(_ phase: LiveRunPhase) -> Color {
+        switch phase {
+        case .idle: return .secondary
+        case .running: return .blue
+        case .toolRunning: return .orange
+        case .compacting: return .purple
+        case .failed: return .red
+        }
+    }
+}
+
 private struct StatRow: View {
     let label: LocalizedStringKey
     let value: String

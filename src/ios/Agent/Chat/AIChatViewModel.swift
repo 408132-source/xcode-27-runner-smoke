@@ -1356,6 +1356,9 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     @Published var memoryEnabled = true
 
     // MARK: - Session Stats
+    /// Coarse invalidation after each completed provider usage report. This is
+    /// intentionally one publish per API response, not one per streamed token.
+    @Published var liveUsageRevision: Int = 0
     /// Accumulated streaming duration (seconds) for output token speed calculation.
     var sessionStreamDuration: TimeInterval = 0
     /// Total output tokens produced during streaming (for speed calculation).
@@ -1547,7 +1550,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// conversation.
     let openCodeSessionBox = OpenCodeSessionBox()
 
-    /// The draft ID assigned by the parent view (e.g. "__new__<UUID>").
+    /// Session-scoped persona/permission policy. `inherit` keeps legacy
+    /// behavior until a session settings UI explicitly selects a profile.
+    var sessionPermissionProfile: SessionPermissionProfile = .inherited
+
     /// Included in `.sessionDidCreate` notification so the parent can correlate.
     var draftId: String?
 

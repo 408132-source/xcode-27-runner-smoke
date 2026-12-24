@@ -14,6 +14,7 @@ import SwiftUI
 @MainActor
 final class AOJITSettingsModel: ObservableObject {
     @Published var enabled: Bool = ISHKernel.isAOJITEnabled()
+    @Published var runtimeJITEnabled: Bool = ISHKernel.isRuntimeJITEnabled()
     @Published var states: [String: AOJITModuleState] = [:]
     @Published var runtime = AOJITRuntimeStatus(report: "")
     @Published var fixing: String?
@@ -24,6 +25,11 @@ final class AOJITSettingsModel: ObservableObject {
         ISHKernel.setAOJITEnabled(on)
         enabled = on
         if on { refresh() }
+    }
+
+    func setRuntimeJITEnabled(_ on: Bool) {
+        ISHKernel.setRuntimeJITEnabled(on)
+        runtimeJITEnabled = on
     }
 
     func refresh() {
@@ -122,10 +128,35 @@ struct AOJITSettingsSection: View {
     /// The core module whose restore is waiting for the user to confirm it.
     @State private var pendingRestore: AOJITImage?
 
+    private var runtimeJITStatusText: String {
+        switch model.runtime.runtimeJITState {
+        case .dynamicCodesigning: return "JIT active: dynamic-codesigning entitlement"
+        case .debuggerAttached: return "JIT active: debugger prepared the code region"
+        case .externalEnablerRequired: return "JIT unavailable: an external JIT enabler must prepare the code region"
+        case .missingEntitlement: return "JIT unavailable: development/debug entitlement is missing"
+        case .codeRegionUnavailable: return "JIT unavailable: executable code region could not be prepared"
+        case .buildNotEmitting: return "JIT unavailable: this build is AOT-only"
+        case .unknown: return "JIT state unavailable until the Shell reports its runtime mode"
+        }
+    }
+
     var body: some View {
         Section {
             Toggle(isOn: Binding(get: { model.enabled }, set: { model.setEnabled($0) })) {
                 Label("AOJIT Optimization", systemImage: "bolt.horizontal.circle")
+            }
+            Toggle(isOn: Binding(get: { model.runtimeJITEnabled }, set: { model.setRuntimeJITEnabled($0) })) {
+                Label("Runtime JIT (Developer Build)", systemImage: "bolt.fill")
+            }
+            Text("Runtime JIT takes effect on the next Shell start. It requires a developer build with MINIS_JIT_EMIT=true; release builds stay AOT-only. The runtime report below is the authority for the mode actually active.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text(runtimeJITStatusText)
+                .font(.caption).foregroundStyle(model.runtime.mode == .jit ? Color.green : Color.secondary)
+            if ISHKernel.shared.isBooted && model.runtimeJITEnabled && model.runtime.mode != .unknown && model.runtime.mode != .jit {
+                Text(model.runtime.runtimeJITState == .buildNotEmitting
+                     ? "Runtime JIT is requested but this build is AOT-only."
+                     : "Runtime JIT is requested but the active Shell did not report a JIT code region.")
+                    .font(.caption).foregroundStyle(.orange)
             }
             if model.enabled {
                 ForEach(AOJITImage.catalog) { image in
@@ -150,7 +181,7 @@ struct AOJITSettingsSection: View {
                 }
             }
         }
-        .onAppear { if model.enabled { model.refresh() } }
+        .onAppear { if ISHKernel.shared.isBooted { model.refresh() } }
         // [T-aojit-fix-confirm] Fix runs `apk add <pkg>=<version>` in the
         // user's container, which can replace (even downgrade) an installed
         // package. Say exactly what will be installed and let the user confirm.

@@ -34,6 +34,10 @@ enum AgentToolSwitch: String, CaseIterable {
     /// [T-user-ask] Default ON. Exposure also needs an interactive run
     /// (AIChatViewModel.computeUserAskExposure).
     case userAsk = "agent.tools.userAsk.enabled"
+    /// Direct web search uses only the official OpenAI Responses endpoint.
+    /// It is opt-in because each search is an upstream request and may incur
+    /// provider charges; unsupported providers are never silently substituted.
+    case webSearch = "agent.tools.webSearch.enabled"
 
     var key: String { rawValue }
 
@@ -59,6 +63,7 @@ enum AgentToolSwitch: String, CaseIterable {
         case .browser: return true
         case .agents: return true
         case .userAsk: return UserAskSettings.defaultEnabled
+        case .webSearch: return false
         }
     }
 
@@ -79,12 +84,56 @@ enum AgentToolSwitch: String, CaseIterable {
         case "browser_use": return .browser
         case SubAgentDefinition.toolName: return .agents
         case UserAskTool.name: return .userAsk
+        case "web_search": return .webSearch
         default: return nil
         }
     }
 
     nonisolated static func isToolEnabled(_ toolName: String) -> Bool {
         governing(toolName)?.isEnabled ?? true
+    }
+}
+
+/// Settings shared by the switch, the selector, and the tool dispatcher.
+/// Values are read at request time so a source change affects the next search
+/// without rebuilding an agent/provider or falling back to another provider.
+enum DirectSearchPolicy {
+    static let officialBase = "api.openai.com"
+    static func supports(model: String, base: String?, appendV1: Bool) -> Bool {
+        guard base == nil, appendV1 else { return false }
+        return !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+enum DirectSearchSettings {
+    static let sourceKey = "agent.tools.webSearch.source"
+    static let currentSessionSource = "current-session"
+    static var source: String {
+        UserDefaults.standard.string(forKey: sourceKey) ?? currentSessionSource
+    }
+
+    // Resolve only one initial member. Never fall through to a different group
+    // or to the chat model when an explicit group was removed or unsupported.
+    @MainActor static func resolve(source: String, sessionId: String?,
+                                   current: () -> ModelEntry?) -> ModelEntry? {
+        let store = ProviderConfigStore.shared
+        let candidate: ModelEntry?
+        if source == currentSessionSource {
+            candidate = current()
+        } else {
+            guard let group = store.group(for: source),
+                  let id = ModelGroupRouter.resolve(group: group, sessionId: sessionId ?? "direct-web-search", store: store)
+            else { return nil }
+            candidate = store.entry(for: id)
+        }
+        guard let entry = candidate, !entry.isHidden,
+              let instance = store.instance(for: entry.providerInstanceId), instance.isEnabled,
+              instance.providerType == .openAI || instance.providerType == .openAIResponses,
+              instance.credentialType == .apiKey, !instance.azureMode, !instance.isOpenCodeChannel,
+              DirectSearchPolicy.supports(model: entry.model.id, base: instance.effectiveCustomBaseURL,
+                                          appendV1: instance.appendV1Suffix),
+              instance.hasAnyCredential else { return nil }
+        return entry
     }
 }
 

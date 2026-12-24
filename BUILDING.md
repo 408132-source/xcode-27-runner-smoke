@@ -140,6 +140,19 @@ xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
            CODE_SIGNING_ALLOWED=NO build
 ```
 
+### Developer-only runtime JIT
+
+The default iOS dependency build is AOT-only (`jit=true`, `jit_emit=false`), so it never maps executable memory. For an explicitly requested developer build only:
+
+```sh
+MINIS_JIT_EMIT=true ./deps/build_ish.sh debug
+xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+           -configuration Debug -destination 'generic/platform=iOS' \
+           CODE_SIGNING_ALLOWED=NO build
+```
+
+The script rejects `MINIS_JIT_EMIT=true` for Release. In the app's Rootfs Management settings, enable **Runtime JIT (Developer Build)** before the next Shell start. The actual mode shown by `jit_describe` is authoritative: if the dependency artifact was built AOT-only, the UI must keep reporting AOT-only even when the preference is on. This opt-in build has not been Apple/Xcode or device-validated in this checkout; no performance gain or runtime support is claimed until a signed developer build passes on device.
+
 > **Simulator builds need simulator-architecture dependencies.** The scripts
 > above build for **device arm64**. Linking a simulator build against them
 > fails with `building for 'iOS-simulator', but linking in object file built
@@ -313,3 +326,9 @@ Minis is **GPLv3** because it links iSH (GPLv3) and PRoot (GPLv2). If you
 change how the native dependencies are built, keep FFmpeg on its LGPL
 configuration and preserve the vendored `LICENSE` files. See
 [LICENSE](LICENSE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+## TrollStore / iOS 16 JIT reference (read-only)
+
+A user-provided `Minis-1.17-TrollStore-iOS16-JIT-entitlement-fix-r2_1.ipa` was inspected without installation or loading. Package facts: bundle version 1.17 (build 16), minimum iOS 16.0, iPhoneOS SDK 27.2; the main Mach-O contains `runtimeJITEnabled`, `runtimeJITAllowDebuggerOnNewOS`, `applyRuntimeJITEnvironment`, `ISHRuntimeJITState`, `dynamic-codesigning`, `get-task-allow`, and launch-handshake/error strings. The embedded signature readback exposed `get-task-allow=true`; it did not expose a generic portable entitlement that this source tree may safely copy. Therefore the reference is behavioral, not a signing recipe.
+
+The observed design has three distinct paths: (1) TrollStore/dynamic-codesigning can turn runtime JIT on automatically, (2) a development/debugger launch can prepare the code region through a StikDebug/SideStore-style external handshake on newer iOS, and (3) otherwise the app remains AOT-only. The script text in the IPA describes a `brk #0xf00d` attach/prepare/detach protocol; Minis source must not silently implement or invoke an external debugger protocol without a separately authorized, verified backend. Current source now models the runtime reason states (dynamic entitlement, debugger attached, external enabler required, missing entitlement, code region unavailable, build not emitting, unknown) and reports them truthfully. It does not claim TrollStore auto-enable or real device JIT until Apple Debug/TrollStore packaging and device runtime are separately verified.

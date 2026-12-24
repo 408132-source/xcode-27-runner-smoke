@@ -337,4 +337,34 @@ extension AIChatViewModel {
         guard sessionStreamDuration > 0 else { return 0 }
         return Double(sessionStreamOutputTokens) / sessionStreamDuration
     }
+
+    /// One cheap view of the existing published chat and token flows. Values
+    /// remain absent until providers report them; the dashboard never treats
+    /// the legacy selectedModel placeholder as the active model.
+    var liveRunSnapshot: LiveRunSnapshot {
+        let hasRunningTool = messages.last(where: { $0.role == .assistant })?.blocks.contains { block in
+            guard let status = block.toolStatus else { return false }
+            if case .running = status { return true }
+            return false
+        } ?? false
+        let hasUsage = sessionInputTokens > 0 || sessionOutputTokens > 0
+            || sessionCacheReadTokens > 0 || sessionCacheWriteTokens > 0
+        let liveContext = contextUsage.flatMap { usage -> ContextUsage? in
+            let window = currentModelContextWindow ?? usage.windowTokens
+            guard window > 0 else { return nil }
+            return ContextUsage(usedTokens: usage.usedTokens, windowTokens: window)
+        }
+        let speed = sessionOutputTokensPerSecond
+        return LiveRunSnapshot(
+            phase: LiveRunPhase.resolve(isProcessing: isProcessing, isCompacting: isCompacting,
+                                        hasRunningTool: hasRunningTool, hasFailure: errorMessage != nil),
+            modelName: resolveCurrentEntry()?.model.id,
+            context: liveContext,
+            inputTokens: hasUsage ? sessionInputTokens : nil,
+            outputTokens: hasUsage ? sessionOutputTokens : nil,
+            cacheReadTokens: hasUsage ? sessionCacheReadTokens : nil,
+            cacheWriteTokens: hasUsage ? sessionCacheWriteTokens : nil,
+            outputTokensPerSecond: speed > 0 ? speed : nil
+        )
+    }
 }

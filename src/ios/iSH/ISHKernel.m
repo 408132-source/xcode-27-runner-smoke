@@ -11,12 +11,14 @@
 #import "../Diagnostics/CrashSignalPolicy.h"    // minis_signal_finish
 #import "Minis-Swift.h"   // MinisContainerDns (ContainerDnsSettings, NetworkMonitor.swift)
 
-// [T-ios-aojit] AOT runtime entry points (deps/ish asbestos/guest-arm64/jit.h,
-// which is not part of the copied headers). libish is built with -Djit=true
-// -Djit_emit=false, so these always exist.
+// [T-ios-aojit] JIT runtime entry points (deps/ish asbestos/guest-arm64/jit.h,
+// which is not part of the copied headers). libish is always built with
+// -Djit=true; -Djit_emit=false is the safe Release default, while an explicit
+// developer build may enable runtime code emission.
 int jit_control(const char *cmd, size_t len);
 size_t jit_describe(char *buf, size_t size);
 static NSString *const AOJITEnabledDefaultsKey = @"aojitEnabled";
+static NSString *const ISHRuntimeJITEnabledDefaultsKey = @"ishRuntimeJITEnabled";
 // [GH#175] For sizeof(sockaddr_un.sun_path) — the Darwin HOST limit that
 // iSH's unchecked sprintf in fs/sock.c writes into. Safe to include here:
 // this file does not pull in ish/fs/sock.h, so there is no clash with iSH's
@@ -1394,6 +1396,15 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
     [self applyAOJIT];
 }
 
++ (BOOL)isRuntimeJITEnabled {
+    return [NSUserDefaults.standardUserDefaults boolForKey:ISHRuntimeJITEnabledDefaultsKey];
+}
+
++ (void)setRuntimeJITEnabled:(BOOL)enabled {
+    // The native code region is selected during the next guest boot. Never
+    // mutate process-wide JIT mode while Shell threads are already running.
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:ISHRuntimeJITEnabledDefaultsKey];
+}
 + (void)applyAOJIT {
     BOOL on = [self isAOJITEnabled];
     const char *cmd = on ? "on" : "off";
@@ -1461,6 +1472,14 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
         NSLog(@"ISHKernel: ISHForceJIT set: guest code runs in the JIT");
     }
 #endif
+
+    // [T-ios-jit-runtime-mode] libish may contain runtime code emission only
+    // in an explicitly opted-in developer build. jit.c reads this host
+    // variable during become_first_process; AOT image enablement is separate.
+    // When disabled (the safe default), only linked AOT translations may run.
+    setenv("ISH_JIT_AOT_ONLY", [ISHKernel isRuntimeJITEnabled] ? "0" : "1", 1);
+    NSLog(@"ISHKernel: [JIT] next boot mode requested=%@ (actual mode is reported by jit_describe)",
+          [ISHKernel isRuntimeJITEnabled] ? @"runtime JIT" : @"AOT-only");
 
     // 0. Install JIT crash recovery handler (must be before any JIT code runs)
     install_jit_crash_handler();

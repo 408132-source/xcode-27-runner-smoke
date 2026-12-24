@@ -46,6 +46,13 @@ extern const int ISHKernelBootDisabledByDiagnostics;
 + (BOOL)isAOJITEnabled;
 + (void)setAOJITEnabled:(BOOL)enabled;
 
+/// Runtime code-emitting JIT is an opt-in build capability. This preference
+/// only selects the mode for the next Shell boot; it never maps executable
+/// memory in an already-running guest. AOT images remain independently gated
+/// by AOJITEnabled.
++ (BOOL)isRuntimeJITEnabled;
++ (void)setRuntimeJITEnabled:(BOOL)enabled;
+
 /// [FEAT-261107-03] Diagnostics switch "Do Not Start the Shell Runtime"
 /// (Settings > Logs > Crash Diagnostics), for an A/B test of whether a crash
 /// happens without iSH. Off unless the user turned it on (`diagDisableShellRuntime`

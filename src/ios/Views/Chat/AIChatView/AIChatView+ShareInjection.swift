@@ -71,10 +71,14 @@ extension AIChatView {
             minisLogger.info("[Share] injectPendingShareIfNeeded — buffer is addressed to another session (mine: sessionId=\(sessionId ?? "nil") draftId=\(draftId ?? "nil")); leaving it")
             return
         }
-        guard let pending = shareCoordinator.consumeBuffer() else {
+        guard let pending = shareCoordinator.beginBufferConsumption(sessionId: sessionId, draftId: draftId) else {
             minisLogger.info("[Share] injectPendingShareIfNeeded — no buffer or expired")
             return
         }
+        let inputBefore = vm.inputText
+        let attachmentCountBefore = vm.attachments.count
+        let previousProviderImport = pendingProviderImport
+        var shareAccepted = true
         minisLogger.info("[Share] Injecting \(pending.items.count) items into chat")
 
         for (i, item) in pending.items.enumerated() {
@@ -98,34 +102,69 @@ extension AIChatView {
             case .attachment:
                 guard let dir = SharedContainerStore.sharedFileDirectory else {
                     minisLogger.error("[Share] item[\(i)] sharedFileDirectory is nil!")
+                    shareAccepted = false
                     continue
                 }
                 let fileURL = dir.appendingPathComponent(item.value)
                 let exists = FileManager.default.fileExists(atPath: fileURL.path)
                 minisLogger.info("[Share] item[\(i)] attachment: \(item.value) exists=\(exists) path=\(fileURL.path)")
-                guard exists else { continue }
+                guard exists else {
+                    shareAccepted = false
+                    continue
+                }
                 // [T-ios-json-open-provider-import-prompt] If this is a JSON
                 // Provider export, don't silently attach it — ask the user
                 // whether to import it as a provider or add it as an attachment.
                 // We only intercept the FIRST such file (the prompt is modal);
                 // capture the JSON string (for import) + a temp copy of the file
-                // (for the attachment path, since cleanSharedFiles() below will
-                // delete the shared original) and defer to the dialog.
+                // (for the attachment path, since a successful claim below
+                // removes only the files named by this PendingShare record) and defer to the dialog.
                 if pendingProviderImport == nil, let json = Self.providerExportJSON(at: fileURL) {
                     let tempURL = FileManager.default.temporaryDirectory
                         .appendingPathComponent("provider-share-\(UUID().uuidString).json")
-                    try? FileManager.default.copyItem(at: fileURL, to: tempURL)
-                    pendingProviderImport = PendingProviderImport(json: json, fileURL: tempURL)
-                    minisLogger.info("[Share] item[\(i)] detected Provider export JSON — prompting import vs attachment")
+                    do {
+                        try FileManager.default.copyItem(at: fileURL, to: tempURL)
+                        pendingProviderImport = PendingProviderImport(json: json, fileURL: tempURL)
+                    } catch {
+                        shareAccepted = false
+                        minisLogger.error("[Share] provider export temp copy failed: \(error.localizedDescription)")
+                    }
+                    if pendingProviderImport != nil {
+                        minisLogger.info("[Share] item[\(i)] detected Provider export JSON — prompting import vs attachment")
+                    }
                     continue
                 }
+                let beforeAttachments = vm.attachments.count
                 vm.addFileAttachment(from: fileURL)
+                if vm.attachments.count == beforeAttachments {
+                    shareAccepted = false
+                    minisLogger.error("[Share] item[\(i)] addFileAttachment did not accept the file")
+                }
                 minisLogger.info("[Share] item[\(i)] addFileAttachment done, attachments count=\(self.vm.attachments.count)")
             }
         }
 
-        // Clean up shared files after ingestion
-        SharedContainerStore.cleanSharedFiles()
+        if !shareAccepted {
+            // Roll back only changes made by this claim. The buffer and its
+            // shared files stay available for a later foreground retry.
+            vm.inputText = inputBefore
+            if vm.attachments.count > attachmentCountBefore {
+                for attachment in vm.attachments.dropFirst(attachmentCountBefore) {
+                    try? FileManager.default.removeItem(at: attachment.cacheURL)
+                }
+                vm.attachments.removeLast(vm.attachments.count - attachmentCountBefore)
+            }
+            if previousProviderImport == nil, let current = pendingProviderImport {
+                try? FileManager.default.removeItem(at: current.fileURL)
+                pendingProviderImport = nil
+            }
+            shareCoordinator.finishBufferConsumption(succeeded: false)
+            minisLogger.error("[Share] Injection failed; buffer retained for retry")
+            return
+        }
+
+        shareCoordinator.finishBufferConsumption(succeeded: true)
+        SharedContainerStore.removeSharedFiles(for: pending.items)
 
         minisLogger.info("[Share] Injection complete. inputText='\(String(self.vm.inputText.prefix(100)))' attachments=\(self.vm.attachments.count)")
 

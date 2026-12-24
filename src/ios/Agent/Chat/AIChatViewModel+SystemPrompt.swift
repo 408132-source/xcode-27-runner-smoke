@@ -72,6 +72,8 @@ extension AIChatViewModel {
             + (!Self.toolEnabled(.browser) ? "" :
                "- browser_use: Web browsing (navigate, screenshot, click, type, get_text, scroll, scroll_and_collect, get_readable, get_backbone, fetch, etc.). "
                + "Starts with a desktop Safari user agent. Use screenshot to see the page.\n")
+            + (!Self.toolEnabled(.webSearch) ? "" :
+               "- web_search: Search with the official OpenAI Responses web_search tool only. Use the current session source or the model group selected in Settings; it does not switch providers or retry. Require HTTPS citations and report unavailable when the selected provider is unsupported or citations are absent. Re-run when the switch or source changes.\n")
             // [T-p1-delegate-task] Only the parent tier sees helpers; the bullet
             // ships in the same build as the tool (the 2026-07-17/20 lesson:
             // a capability the prompt does not describe honestly gets misused).

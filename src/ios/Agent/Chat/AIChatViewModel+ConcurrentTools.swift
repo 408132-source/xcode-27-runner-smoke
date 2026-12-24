@@ -168,6 +168,21 @@ extension AIChatViewModel {
             : "<system-reminder>The user cancelled this operation. The returned result may be incomplete.</system-reminder>"
     }
 
+    private func directWebSearchEntry() -> ModelEntry? {
+        let source = DirectSearchSettings.source
+        if DirectSearchSettings.isCurrentSession(source) {
+            return resolveCurrentEntry()
+        }
+        let store = ProviderConfigStore.shared
+        guard let group = store.group(for: source),
+              let entryId = ModelGroupRouter.resolve(
+                group: group,
+                sessionId: sessionId ?? "direct-web-search",
+                store: store
+              ) else { return nil }
+        return store.entry(for: entryId)
+    }
+
     func executeSingleToolUse(
         tu: StreamResult.ToolEntry,
         msgIdx: Int,
@@ -493,6 +508,41 @@ extension AIChatViewModel {
         let dispatchName = tu.name
         do {
         switch dispatchName {
+        case "web_search":
+            guard AgentToolSwitch.isToolEnabled(tu.name) else {
+                toolOutput = Self.toolsDisabledMessage
+                toolSuccess = false
+                break
+            }
+            let query = (toolArgs["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else {
+                toolOutput = "Web search unavailable: provide a non-empty query."
+                toolSuccess = false
+                break
+            }
+            guard let entry = directWebSearchEntry() else {
+                toolOutput = "Web search unavailable: no usable model is selected for this source."
+                toolSuccess = false
+                break
+            }
+            let agentProvider = await makeAgentProvider(for: entry)
+            guard let openAI = (agentProvider as? OpenAIAgentProvider)?.provider else {
+                toolOutput = "Web search unavailable: the selected provider is not official OpenAI Responses."
+                toolSuccess = false
+                break
+            }
+            let search = try await openAI.directWebSearch(query: query)
+            var rendered = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            rendered += rendered.isEmpty ? "Sources:" : "\n\nSources:"
+            for citation in search.citations {
+                rendered += "\n- [\(citation.title)](\(citation.url.absoluteString))"
+            }
+            if msgIdx < messages.count, blockIdx < messages[msgIdx].blocks.count {
+                messages[msgIdx].blocks[blockIdx].content = rendered
+            }
+            toolOutput = rendered
+            toolSuccess = true
+
         case "shell_execute":
             let (command, timeout, delay) = parseToolInput(from: argsJson)
 

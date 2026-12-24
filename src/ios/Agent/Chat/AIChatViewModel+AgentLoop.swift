@@ -1760,6 +1760,7 @@ extension AIChatViewModel {
                 sessionStreamDuration += iterationStreamDuration
                 sessionStreamOutputTokens += iterUsage.outputTokens
             }
+            liveUsageRevision &+= 1
             #if DEBUG
             iterationUsage = streamResult.iterationUsage
             #endif

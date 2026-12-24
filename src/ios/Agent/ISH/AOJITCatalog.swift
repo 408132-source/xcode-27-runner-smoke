@@ -447,6 +447,19 @@ enum AOJITModuleProbe {
 /// Per-module line of the runtime's report: images accepted / rejected and
 /// blocks / AOT hits / of which moved (see jit_describe in deps/ish).
 struct AOJITRuntimeStatus {
+    enum Mode: Equatable { case jit, aotOnly, off, unknown }
+    /// The dynamic-JIT availability reason. This is intentionally separate
+    /// from AOJIT mode: AOT images can be active while runtime JIT is absent.
+    enum RuntimeJITState: Equatable {
+        case dynamicCodesigning
+        case debuggerAttached
+        case externalEnablerRequired
+        case missingEntitlement
+        case codeRegionUnavailable
+        case buildNotEmitting
+        case unknown
+    }
+
     struct Coverage: Equatable {
         var blocks = 0
         /// Blocks installed from an image.
@@ -458,6 +471,14 @@ struct AOJITRuntimeStatus {
     var accepted: Set<String> = []
     var hits: [String: Coverage] = [:]
     var abi: String?
+    var mode: Mode = .unknown
+    var runtimeJITState: RuntimeJITState = .unknown
+    var aotEnabled: Bool?
+    /// Runtime-wide counters since the Shell Container booted. These count
+    /// compiled/looked-up blocks, not executions, CPU time, or speedup.
+    var translatedOrLookedUpBlocks: Int?
+    var aotInstalls: Int?
+    var movedAOTInstalls: Int?
 
     /// Totals over every module file the image serves: the recorded file and
     /// any other version in its family (reported under its own real path).
@@ -470,9 +491,42 @@ struct AOJITRuntimeStatus {
     init(report: String) {
         for raw in report.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
+            let lower = line.lowercased()
+            if lower.contains("dynamic-codesigning entitlement") {
+                runtimeJITState = .dynamicCodesigning
+            } else if lower.contains("debugger attached") || lower.contains("prepared by the debugger") {
+                runtimeJITState = .debuggerAttached
+            } else if lower.contains("jit enabler did not prepare") || lower.contains("writable view of the prepared region") {
+                runtimeJITState = .externalEnablerRequired
+            } else if lower.contains("no dynamic-codesigning") || lower.contains("missing entitlement") {
+                runtimeJITState = .missingEntitlement
+            } else if lower.contains("code region could not") || lower.contains("no executable code region") {
+                runtimeJITState = .codeRegionUnavailable
+            } else if lower.contains("not requested by the app") || lower.contains("ish_jit_emit") {
+                runtimeJITState = .buildNotEmitting
+            }
             if let r = line.range(of: "(abi ") {
                 abi = String(line[r.upperBound...].prefix { $0 != ")" })
             }
+            if line.hasPrefix("mode:") {
+                let value = line.dropFirst("mode:".count).trimmingCharacters(in: .whitespaces).lowercased()
+                if value == "jit" || value.hasPrefix("jit ") { mode = .jit }
+                else if value == "aot images only" || value.hasPrefix("aot images only ") { mode = .aotOnly }
+                else if value == "off" || value.hasPrefix("off ") { mode = .off }
+            }
+            if line.hasPrefix("AOT:"), let value = line.split(separator: ":", maxSplits: 1).last {
+                switch value.trimmingCharacters(in: .whitespaces).split(separator: " ").first?.lowercased() {
+                case "on": aotEnabled = true
+                case "off": aotEnabled = false
+                default: break
+                }
+            }
+            if translatedOrLookedUpBlocks == nil {
+                translatedOrLookedUpBlocks = Self.int(after: "blocks translated or looked up: ", in: line)
+            }
+            if aotInstalls == nil { aotInstalls = Self.int(after: "AOT installs: ", in: line) }
+            if movedAOTInstalls == nil { movedAOTInstalls = Self.int(after: "(moved: ", in: line) }
+
             let parts = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             if parts.count >= 2, parts[0] == "ok" { accepted.insert(parts[1]) }
             if parts.count >= 2, parts[0].hasPrefix("rejected") { rejected.insert(parts[1]) }
@@ -483,5 +537,10 @@ struct AOJITRuntimeStatus {
                 hits[parts[0]] = Coverage(blocks: blocks, hits: hit, moved: moved)
             }
         }
+    }
+
+    private static func int(after key: String, in text: String) -> Int? {
+        guard let range = text.range(of: key) else { return nil }
+        return Int(text[range.upperBound...].prefix { $0.isNumber })
     }
 }

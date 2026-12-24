@@ -78,6 +78,16 @@ private func makeStreamingSession(tag: String) -> URLSession {
     return NetworkSessionFactory.makeSession(tag: tag, config: config)
 }
 
+/// The direct search route must not follow a server redirect to another host.
+private final class DirectWebSearchRedirectBlocker: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// LLMProvider implementation for OpenAI models.
 /// Supports two modes:
 ///   - API Key: Standard Chat Completions API at api.openai.com
@@ -1553,6 +1563,94 @@ final class OpenAIProvider: LLMProvider {
             parts.append(["type": "input_text", "text": msg.content])
         }
         return ["role": msg.role.rawValue, "content": parts]
+    }
+
+    struct DirectWebSearchCitation {
+        let title: String
+        let url: URL
+    }
+
+    struct DirectWebSearchResult {
+        let text: String
+        let citations: [DirectWebSearchCitation]
+    }
+
+    /// One official OpenAI Responses web_search request. This deliberately does
+    /// not use chatExtraBody, custom bases, OAuth/Codex, or fallback routing:
+    /// search is a separately opted-in capability with a fixed HTTPS endpoint.
+    func directWebSearch(query: String) async throws -> DirectWebSearchResult {
+        guard !isOAuth, forceResponsesAPI, customBaseURL == nil, !isAzure else {
+            throw LLMError.providerError(message: "Web search unavailable: the selected source is not the official OpenAI Responses provider.")
+        }
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            throw LLMError.providerError(message: "Web search unavailable: the query is empty.")
+        }
+        try Task.checkCancellation()
+
+        let endpoint = URL(string: "https://api.openai.com/v1/responses")!
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let token = try await getToken()
+        guard !token.isEmpty else {
+            throw LLMError.invalidAPIKey(detail: "The official OpenAI API key is missing.")
+        }
+        applyKeyAuth(&request, token: token)
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "model": model.id,
+            "input": query,
+            "tools": [["type": "web_search"]],
+        ], options: [.sortedKeys])
+
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 30
+        let session = NetworkSessionFactory.makeSession(
+            tag: networkTag,
+            config: configuration,
+            delegate: DirectWebSearchRedirectBlocker(),
+            delegateQueue: nil
+        )
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard (200..<300).contains(statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw mapHTTPError(statusCode: statusCode, body: body, response: response)
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let output = json["output"] as? [[String: Any]] else {
+            throw LLMError.providerError(message: "Web search unavailable: the official response had no output.")
+        }
+
+        var text = ""
+        var citations: [DirectWebSearchCitation] = []
+        var seenURLs = Set<String>()
+        for item in output {
+            guard let content = item["content"] as? [[String: Any]] else { continue }
+            for block in content {
+                if let blockText = block["text"] as? String { text += blockText }
+                guard let annotations = block["annotations"] as? [[String: Any]] else { continue }
+                for annotation in annotations where (annotation["type"] as? String) == "url_citation" {
+                    guard let rawURL = annotation["url"] as? String,
+                          let url = URL(string: rawURL),
+                          url.scheme?.lowercased() == "https",
+                          let host = url.host, !host.isEmpty,
+                          seenURLs.insert(url.absoluteString).inserted else { continue }
+                    let title = (annotation["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        .flatMap { $0.isEmpty ? nil : $0 } ?? host
+                    citations.append(DirectWebSearchCitation(title: title, url: url))
+                }
+            }
+        }
+        guard !citations.isEmpty else {
+            throw LLMError.providerError(message: "Web search unavailable: the official response contained no valid HTTPS citations.")
+        }
+        return DirectWebSearchResult(text: text, citations: citations)
     }
 
     // MARK: - Token

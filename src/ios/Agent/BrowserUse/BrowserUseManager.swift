@@ -139,6 +139,53 @@ final class BrowserUseManager: NSObject, ObservableObject {
         registerPrintHandler(on: webView)
     }
 
+    /// GitHub page compatibility layer for Minis' WKWebView. This deliberately
+    /// stays in page-world JS: it does not load jailbreak tweak code, touch
+    /// cookies, or choose an account for the user.
+    private static func githubCompatibilityScript() -> WKUserScript {
+        let js = #"""
+        (function() {
+            'use strict';
+            if (!/^(github\.com|www\.github\.com)$/i.test(location.hostname)) return;
+            var marker = 'data-minis-github-compat';
+            var installed = false;
+            var lastPath = location.href;
+            function apply() {
+                if (installed && lastPath === location.href) return;
+                lastPath = location.href;
+                installed = true;
+                var styleId = 'minis-github-compat-style';
+                if (!document.getElementById(styleId)) {
+                    var style = document.createElement('style');
+                    style.id = styleId;
+                    style.textContent = '[data-testid="avatar-button"],[data-testid="header-global-bar"] button[aria-label*="account" i],[data-testid="header-global-bar"] button[aria-label*="avatar" i]{pointer-events:auto!important;touch-action:manipulation!important;}';
+                    (document.head || document.documentElement).appendChild(style);
+                }
+                document.documentElement.setAttribute(marker, '1');
+            }
+            function routeChanged() { window.setTimeout(apply, 0); }
+            var push = history.pushState, replace = history.replaceState;
+            if (!history.__minisGitHubCompat) {
+                history.__minisGitHubCompat = true;
+                history.pushState = function() { var r = push.apply(this, arguments); routeChanged(); return r; };
+                history.replaceState = function() { var r = replace.apply(this, arguments); routeChanged(); return r; };
+                addEventListener('popstate', routeChanged, false);
+                document.addEventListener('click', function(event) {
+                    var node = event.target && event.target.closest ? event.target.closest('[data-testid="avatar-button"],[data-testid="header-global-bar"] button[aria-label*="account" i],[data-testid="header-global-bar"] button[aria-label*="avatar" i]') : null;
+                    if (!node) return;
+                    // Do not prevent the native GitHub handler. Re-apply after
+                    // React replaces the menu so account switching stays a
+                    // normal user click rather than a synthetic login action.
+                    window.setTimeout(apply, 0);
+                }, true);
+                new MutationObserver(function() { apply(); }).observe(document.documentElement, {subtree:true, childList:true});
+            }
+            apply();
+        })();
+        """#
+        return WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    }
+
     /// The user-agent string this tab's page requests are sent with. Lets the
     /// pool rebuild the tab at another viewport without changing its UA.
     var effectiveUserAgent: String? { webView.customUserAgent }
@@ -208,6 +255,9 @@ final class BrowserUseManager: NSObject, ObservableObject {
         // every page (minis:// and external http/https) at document start so a
         // print button works even if it fires before the page finishes loading.
         config.userContentController.addUserScript(printBridgeScript())
+        // GitHub-only WebKit compatibility. The script is inert on every other
+        // origin and never touches cookies, credentials or account selection.
+        config.userContentController.addUserScript(githubCompatibilityScript())
 
         #if os(iOS)
         // [FIX-261108-06] Agent tabs only (previews build their own config):

@@ -83,6 +83,11 @@ final class ShareCoordinator: ObservableObject {
     /// trigger injection when the user is already inside a session (warm start).
     @Published private(set) var bufferVersion: Int = 0
 
+    /// A chat injection is synchronous, but SwiftUI can deliver both onAppear
+    /// and bufferVersion in the same turn.  Keep the buffer claim separate
+    /// from acknowledgement so a failed cache does not lose the hand-off.
+    private var bufferConsumptionInFlight = false
+
     /// Write share content into the buffer.
     /// [T-share-buffer-merge] APPEND to an unconsumed buffer instead of
     /// replacing it. A second share arriving while the first still sits in
@@ -136,8 +141,50 @@ final class ShareCoordinator: ObservableObject {
         return target == sessionId || target == draftId
     }
 
+    /// Claim the current buffer for the addressed chat without removing it.
+    /// The caller must acknowledge only after every item was accepted into the
+    /// chat's own cache; on failure it can release the claim and retry later.
+    func beginBufferConsumption(sessionId: String?, draftId: String?) -> PendingShare? {
+        guard !bufferConsumptionInFlight,
+              let buf = pendingShareBuffer,
+              bufferTargets(sessionId, draftId: draftId) else { return nil }
+        let age = Date().timeIntervalSince(buf.bufferedAt)
+        guard age < Self.bufferTTL else {
+            pendingShareBuffer = nil
+            SharedContainerStore.removeSharedFiles(for: buf.share.items)
+            shareLog.info("[Share] beginBufferConsumption: expired (age=\(String(format: "%.1f", age))s)")
+            Task { @MainActor in
+                #if os(iOS)
+                ShareFeedbackToast.show(AppLocalized("Shared content expired. Please share again."))
+                #else
+                MinisToast.show(AppLocalized("Shared content expired. Please share again."),
+                                systemImage: "exclamationmark.triangle.fill")
+                #endif
+            }
+            return nil
+        }
+        bufferConsumptionInFlight = true
+        return buf.share
+    }
+
+    /// Finish a claim.  A failed injection deliberately leaves the buffer and
+    /// its files in place so a later foreground retry can consume it.
+    func finishBufferConsumption(succeeded: Bool) {
+        guard bufferConsumptionInFlight else { return }
+        bufferConsumptionInFlight = false
+        if succeeded {
+            pendingShareBuffer = nil
+        }
+    }
+
     /// Consume the buffer. Returns nil (and cleans up) if expired or empty.
+    /// New injection code uses begin/finish above; this method remains for
+    /// one-shot callers and refuses a concurrent claim.
     func consumeBuffer() -> PendingShare? {
+        guard !bufferConsumptionInFlight else {
+            shareLog.info("[Share] consumeBuffer: a claim is already in flight")
+            return nil
+        }
         guard let buf = pendingShareBuffer else {
             shareLog.info("[Share] consumeBuffer: buffer is nil — nothing to consume")
             return nil
@@ -146,7 +193,7 @@ final class ShareCoordinator: ObservableObject {
         let age = Date().timeIntervalSince(buf.bufferedAt)
         guard age < Self.bufferTTL else {
             shareLog.info("[Share] consumeBuffer: expired (age=\(String(format: "%.1f", age))s > \(Self.bufferTTL)s), discarding")
-            SharedContainerStore.cleanSharedFiles()
+            SharedContainerStore.removeSharedFiles(for: buf.share.items)
             // [T-share-buffer-merge] Never drop a share silently: the user
             // explicitly shared content into Minis — tell them it didn't make
             // it instead of letting the screenshot vanish into thin air.
@@ -171,7 +218,7 @@ final class ShareCoordinator: ObservableObject {
         if age >= Self.bufferTTL {
             shareLog.info("[Share] clearBufferIfStale: expired (age=\(String(format: "%.1f", age))s > \(Self.bufferTTL)s), discarding")
             pendingShareBuffer = nil
-            SharedContainerStore.cleanSharedFiles()
+            SharedContainerStore.removeSharedFiles(for: buf.share.items)
         }
     }
 
@@ -188,7 +235,7 @@ final class ShareCoordinator: ObservableObject {
             } else {
                 shareLog.info("[Share] Pending share too old (\(String(format: "%.0f", age))s), discarding")
                 SharedContainerStore.clearPendingShare()
-                SharedContainerStore.cleanSharedFiles()
+                SharedContainerStore.removeSharedFiles(for: pending.items)
             }
         } else {
             shareLog.info("[Share] No pending share found")

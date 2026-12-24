@@ -292,7 +292,90 @@ struct ContextUsage: Equatable {
     }
 }
 
-/// One request to show the usage line in the composer placeholder after a
+/// Coarse, truthful status for the live composer dashboard. It deliberately
+/// distinguishes an agent loop from an executing tool and compaction rather
+/// than inferring streaming from a generic processing flag.
+enum LiveRunPhase: String, Equatable {
+    case idle
+    case running
+    case toolRunning
+    case compacting
+    case failed
+
+    static func resolve(isProcessing: Bool, isCompacting: Bool, hasRunningTool: Bool, hasFailure: Bool) -> LiveRunPhase {
+        if isCompacting { return .compacting }
+        if isProcessing && hasRunningTool { return .toolRunning }
+        if isProcessing { return .running }
+        if hasFailure { return .failed }
+        return .idle
+    }
+
+    var label: String {
+        switch self {
+        case .idle: return "Idle"
+        case .running: return "Running"
+        case .toolRunning: return "Tool running"
+        case .compacting: return "Compacting"
+        case .failed: return "Failed"
+        }
+    }
+}
+
+/// A value snapshot of existing chat telemetry. `nil` token values mean the
+/// provider has not reported usage; they are never presented as a real zero.
+struct LiveRunSnapshot: Equatable {
+    let phase: LiveRunPhase
+    let modelName: String?
+    let context: ContextUsage?
+    let inputTokens: Int?
+    let outputTokens: Int?
+    let cacheReadTokens: Int?
+    let cacheWriteTokens: Int?
+    let outputTokensPerSecond: Double?
+
+    var contextSummary: String {
+        guard let context else { return "—" }
+        return "\(TokenCountFormatter.short(context.usedTokens)) / \(TokenCountFormatter.short(context.windowTokens)) · \(context.percent)%"
+    }
+
+    var tokenSummary: String {
+        "In \(Self.formatTokens(inputTokens)) · Out \(Self.formatTokens(outputTokens))"
+    }
+
+    static func formatTokens(_ value: Int?) -> String {
+        guard let value else { return "—" }
+        return TokenCountFormatter.short(max(0, value))
+    }
+}
+
+/// Session-scoped tool policy foundation. `inherit` preserves the existing
+/// behavior; `restricted` is a fail-closed read-oriented profile. Persistence
+/// and UI binding are intentionally separate so a toggle can never grant
+/// device/root access by itself.
+enum SessionPermissionMode: String, Codable, Equatable {
+    case inherit
+    case restricted
+}
+
+struct SessionPermissionProfile: Codable, Equatable {
+    var mode: SessionPermissionMode = .inherit
+
+    static let inherited = SessionPermissionProfile()
+    static let restricted = SessionPermissionProfile(mode: .restricted)
+
+    private static let restrictedTools: Set<String> = [
+        "file_read", "read_image", "browser_use", "web_search", "memory_get", "user_ask"
+    ]
+
+    func allows(toolName: String) -> Bool {
+        switch mode {
+        case .inherit: return true
+        case .restricted: return Self.restrictedTools.contains(toolName)
+        }
+    }
+}
+
+// One request to show the usage line in the composer placeholder after a
 /// turn. `generation` is what makes it a request rather than a value: the
 /// Coordinator acts once per generation, so a re-render carrying the same
 /// hint is a no-op and a newer generation supersedes a pending one.

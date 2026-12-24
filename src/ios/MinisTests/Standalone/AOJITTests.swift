@@ -138,12 +138,34 @@ modules with an image (blocks / AOT hits / of which moved):
 """
 /// Port of AOJITRuntimeStatus.init(report:) and coverage(for:).
 struct Cov: Equatable { var blocks = 0, hits = 0, moved = 0 }
+enum ReportMode: Equatable { case jit, aotOnly, off, unknown }
 struct Status {
     var rejected: Set<String> = [], accepted: Set<String> = [], hits: [String: Cov] = [:], abi: String?
+    var mode: ReportMode = .unknown
+    var aotEnabled: Bool?
+    var translatedOrLookedUpBlocks: Int?
+    var aotInstalls: Int?
+    var movedAOTInstalls: Int?
     init(report: String) {
         for raw in report.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let r = line.range(of: "(abi ") { abi = String(line[r.upperBound...].prefix { $0 != ")" }) }
+            if line.hasPrefix("mode:") {
+                let value = line.dropFirst("mode:".count).trimmingCharacters(in: .whitespaces).lowercased()
+                if value == "jit" || value.hasPrefix("jit ") { mode = .jit }
+                else if value == "aot images only" || value.hasPrefix("aot images only ") { mode = .aotOnly }
+                else if value == "off" || value.hasPrefix("off ") { mode = .off }
+            }
+            if line.hasPrefix("AOT:"), let value = line.split(separator: ":", maxSplits: 1).last {
+                switch value.trimmingCharacters(in: .whitespaces).split(separator: " ").first?.lowercased() {
+                case "on": aotEnabled = true
+                case "off": aotEnabled = false
+                default: break
+                }
+            }
+            if translatedOrLookedUpBlocks == nil { translatedOrLookedUpBlocks = Status.int(after: "blocks translated or looked up: ", in: line) }
+            if aotInstalls == nil { aotInstalls = Status.int(after: "AOT installs: ", in: line) }
+            if movedAOTInstalls == nil { movedAOTInstalls = Status.int(after: "(moved: ", in: line) }
             let parts = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             if parts.count >= 2, parts[0] == "ok" { accepted.insert(parts[1]) }
             if parts.count >= 2, parts[0].hasPrefix("rejected") { rejected.insert(parts[1]) }
@@ -153,6 +175,10 @@ struct Status {
                 hits[parts[0]] = Cov(blocks: blocks, hits: hit, moved: moved)
             }
         }
+    }
+    private static func int(after key: String, in text: String) -> Int? {
+        guard let range = text.range(of: key) else { return nil }
+        return Int(text[range.upperBound...].prefix { $0.isNumber })
     }
     func coverage(recorded: String, family: String) -> Cov? {
         let rows = hits.filter { $0.key == recorded || fnmatch(family, ($0.key as NSString).lastPathComponent, 0) == 0 }
@@ -464,8 +490,13 @@ let firstProc = kernel.range(of: "err = become_first_process();")
 check("applied before the first guest process",
       applyAt != nil && firstProc != nil && applyAt!.lowerBound < firstProc!.lowerBound)
 check("changing the setting applies at once", kernel.contains("[NSUserDefaults.standardUserDefaults setBool:enabled forKey:AOJITEnabledDefaultsKey];\n    [self applyAOJIT];"))
-check("libish is AOT-only (setup)", buildIsh.contains("-Dguest_arch=arm64 \\\n            -Djit=true \\\n            -Djit_emit=false"))
-check("libish is AOT-only (reconfigure)", buildIsh.contains("-Db_ndebug=\"$MESON_NDEBUG\" \\\n            -Djit=true \\\n            -Djit_emit=false"))
+check("JIT emit is opt-in and false by default", buildIsh.contains("JIT_EMIT=\"${MINIS_JIT_EMIT:-false}\"") && buildIsh.contains("-Djit_emit=\"$JIT_EMIT\""))
+check("runtime code emission is refused for non-debug builds", buildIsh.contains("JIT_EMIT\" = \"true\" ] && [ \"$BUILD_TYPE\" != \"debug\""))
+check("JIT mode preference is applied before the first guest process", kernel.contains("setenv(\"ISH_JIT_AOT_ONLY\", [ISHKernel isRuntimeJITEnabled] ? \"0\" : \"1\", 1);") && kernel.range(of: "setenv(\"ISH_JIT_AOT_ONLY\"")!.lowerBound < firstProc!.lowerBound)
+check("runtime JIT toggle is persisted for next Shell start", kernel.contains("setRuntimeJITEnabled:") && kernel.contains("ISHRuntimeJITEnabledDefaultsKey"))
+check("runtime JIT stays off unless the user opts in", kernel.contains("return [NSUserDefaults.standardUserDefaults boolForKey:ISHRuntimeJITEnabledDefaultsKey];"))
+check("runtime JIT setting does not hot-toggle a running guest", kernel.contains("The native code region is selected during the next guest boot."))
+check("AOT image setting remains separate from runtime JIT", kernel.contains("AOJITEnabledDefaultsKey") && kernel.contains("ISHRuntimeJITEnabledDefaultsKey"))
 check("images archive built by build_ish.sh", buildIsh.contains("bash \"$SCRIPT_DIR/build_aot.sh\""))
 check("empty archive when no images (link never breaks)", buildAot.contains("void ish_aot_none(void) {}"))
 // MinisMac links the same archive, and every target has a Release-AppStore
