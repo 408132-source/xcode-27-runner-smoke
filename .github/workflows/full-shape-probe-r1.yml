@@ -1,0 +1,30 @@
+name: Full-shape runner probe R1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  GOTOOLCHAIN: go1.25.5
+  GOEXPERIMENT: nojsonv2
+  MINIS_JIT_EMIT: 'true'
+
+jobs:
+  apple:
+    if: github.repository == '408132-source/xcode-27-runner-smoke'
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - name: Check runner and Xcode only
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          test "$(uname -m)" = arm64
+          export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
