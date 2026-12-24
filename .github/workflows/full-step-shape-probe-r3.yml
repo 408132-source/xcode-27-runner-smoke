@@ -1,0 +1,60 @@
+name: Full-step-shape no-op runner probe R3
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  GOTOOLCHAIN: go1.25.5
+  GOEXPERIMENT: nojsonv2
+  MINIS_JIT_EMIT: 'true'
+
+jobs:
+  apple:
+    if: github.repository == '408132-source/xcode-27-runner-smoke'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    steps:
+      - name: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        run: |
+          printf 'NOOP 01/13: checkout-step slot only\n'
+      - name: Verify and apply the frozen Share Route R1 source
+        run: |
+          printf 'NOOP 02/13: source-step slot only\n'
+      - name: Run public scope, script, and Swift checks
+        run: |
+          printf 'NOOP 03/13: host-check-step slot only\n'
+      - name: Prepare public iOS native dependency toolchain
+        run: |
+          printf 'NOOP 04/13: dependency-step slot only\n'
+      - name: Record and validate current R73 AOJIT images
+        run: |
+          printf 'NOOP 05/13: AOJIT-record-step slot only\n'
+      - name: Build iSH for iOS
+        run: |
+          printf 'NOOP 06/13: iSH-build-step slot only\n'
+      - name: Prove recorded ABI against the actual iOS compilation
+        run: |
+          printf 'NOOP 07/13: ABI-step slot only\n'
+      - name: Build LAME for iOS
+        run: |
+          printf 'NOOP 08/13: LAME-build-step slot only\n'
+      - name: Build FFmpeg for iOS
+        run: |
+          printf 'NOOP 09/13: FFmpeg-build-step slot only\n'
+      - name: Build rclone for iOS
+        run: |
+          printf 'NOOP 10/13: rclone-build-step slot only\n'
+      - name: Build unsigned iOS development app
+        run: |
+          printf 'NOOP 11/13: app-build-step slot only\n'
+      - name: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        run: |
+          printf 'NOOP 12/13: upload-step slot only; no artifact\n'
+      - name: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        run: |
+          printf 'NOOP 13/13: always-upload-step slot only; no artifact\n'
