@@ -71,6 +71,7 @@ final class WebViewHolder: NSObject, ObservableObject {
         // BrowserUseManager so minis:// HTML opened from chat (which routes
         // through this holder, not the agent browser) can print too.
         config.userContentController.addUserScript(BrowserUseManager.printBridgeScript())
+        if !localFile { BrowserUseManager.installGitHubCompatibility(on: config.userContentController) }
         config.userContentController.addUserScript(
             WKUserScript(source: WebPreviewPageScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
 

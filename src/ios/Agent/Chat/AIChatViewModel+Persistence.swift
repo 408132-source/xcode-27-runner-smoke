@@ -1249,6 +1249,7 @@ extension AIChatViewModel {
         if let sid = sessionId { return sid }
         let model = selectedModel
         let session = await ChatStore.shared.createSession(modelId: model.id, source: sessionSource)
+        ChatAccessStore().promote(chatAccess, draftID: draftId, sessionID: session.id)
         sessionId = session.id
         // [T-minisurl-wrong-active-session] No Self.activeSessionId write:
         // drafts are also created by non-UI flows (chat.prompt RPC, share

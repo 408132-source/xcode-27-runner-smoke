@@ -456,21 +456,26 @@ check("badges: Ready (exact), Partial (family), No image, Not installed, Rejecte
       sectionSrc.contains("case .matched: badge(\"Ready\", color: .green)") && sectionSrc.contains("case .family: badge(\"Partial\", color: .blue)")
       && sectionSrc.contains("case .mismatch: badge(\"No image\", color: .orange)") && sectionSrc.contains("badge(\"Rejected\", color: .red)"))
 check("each state says what the installed file gets",
-      sectionSrc.contains("Text(\"Full speed: this is the recorded build.\")")
-      && sectionSrc.contains("Text(\"Another version is installed (\\(file)): code unchanged since \\(image.build.package) runs from the image, the rest is emulated.\")")
+      sectionSrc.contains("Text(\"The installed build matches the recorded image.\")")
+      && sectionSrc.contains("Text(\"Another version is installed (\\(file)). Matching blocks from \\(image.build.package) may be reused.\")")
       && sectionSrc.contains("Text(\"The installed file is not a version this image can serve, so it runs without AOJIT.\")"))
 check("the row names the recorded build and shows real coverage (incl. blocks reused by content)",
       sectionSrc.contains("Text(\"Image recorded from \\(image.build.package)\")")
       && sectionSrc.contains("Text(\"AOT coverage: \\(Self.percent(c.hits, of: c.blocks)) of \\(c.blocks) blocks\")")
       && sectionSrc.contains("Text(\"\\(c.moved) of them reused from another version by content\")"))
-check("in the family state the Fix is offered as the way to full speed",
+check("family state offers the matching recorded package without promising performance",
       sectionSrc.contains("case .notInstalled, .mismatch, .family: return true")
-      && sectionSrc.contains("Text(\"Install \\(image.build.package) for full speed\")"))
-check("footer explains one image per library and partial gain for other versions",
-      sectionSrc.contains("Each library has one image, recorded from the build listed: that build runs at full speed.")
-      && !sectionSrc.contains("only the exact builds listed benefit"))
+      && sectionSrc.contains("Text(\"Install recorded build: \\(image.build.package)\")"))
+check("a catalog row alone never enables package changes or claims performance",
+      sectionSrc.contains("let images = model.runtime.usableImages")
+      && sectionSrc.contains("ForEach(images)") && !sectionSrc.contains("ForEach(AOJITImage.catalog)")
+      && view.components(separatedBy: "guard mayChangePackage(image) else").count == 3
+      && view.contains("AOJITRuntimeStatus(report: ISHKernel.aojitStatusReport()).canUse(image)")
+      && sectionSrc.contains("Other versions may reuse matching blocks.")
+      && !sectionSrc.lowercased().contains("full speed") && !sectionSrc.contains("2–4×"))
 let xc = read(ios.appendingPathComponent("Localizable.xcstrings"))
-for key in ["Partial", "No image", "Image recorded from %@", "Full speed: this is the recorded build.", "Install %@ for full speed",
+for key in ["Partial", "No image", "Image recorded from %@", "The installed build matches the recorded image.", "Install recorded build: %@",
+            "Restored %@. Rechecking the installed build.", "Another version is installed (%@). Matching blocks from %@ may be reused.",
             "AOT coverage: %@ of %lld blocks", "%lld of them reused from another version by content"] {
     check("string catalog has \(key)", xc.contains("\"\(key)\" : {"))
 }

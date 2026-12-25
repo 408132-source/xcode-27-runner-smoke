@@ -150,11 +150,16 @@ struct ProviderInstance: Identifiable, Codable, Hashable {
         if azureMode { try c.encode(azureMode, forKey: .azureMode) }
     }
 
-    /// Returns customUserAgent if non-nil and non-empty (trimmed), otherwise nil.
-    /// Use this everywhere the effective UA is needed — empty string means "default UA".
+    /// Enforce the same policy for restored settings, exports and requests as in the editor.
     var effectiveCustomUserAgent: String? {
-        guard let ua = customUserAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !ua.isEmpty else { return nil }
-        return ua
+        guard supportsCustomUserAgent, let raw = customUserAgent else { return nil }
+        return Self.normalizedUserAgent(raw)
+    }
+
+    static func normalizedUserAgent(_ raw: String) -> String? {
+        guard raw.utf8.count <= 512, raw.utf8.allSatisfy({ (32...126).contains($0) }) else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespaces)
+        return value.isEmpty ? nil : value
     }
 
     /// Whether this instance should expose / inject a custom User-Agent.
@@ -162,7 +167,8 @@ struct ProviderInstance: Identifiable, Codable, Hashable {
     /// custom base URL (proxy/relay) — official direct connections (no customBaseURL)
     /// and native Gemini/Antigravity are excluded.
     var supportsCustomUserAgent: Bool {
-        guard effectiveCustomBaseURL != nil else { return false }
+        guard credentialType == .apiKey, !isOpenCodeChannel,
+              effectiveCustomBaseURL != nil else { return false }
         switch providerType {
         case .openAI, .openAIResponses, .openRouter, .xAI, .kimiCode, .anthropic:
             return true

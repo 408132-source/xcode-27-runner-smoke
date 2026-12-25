@@ -48,7 +48,10 @@ enum ExternalFileImporter {
             var copyErr: Error?
             NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordErr) { readURL in
                 do {
-                    if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                    let attrs = try fm.attributesOfItem(atPath: readURL.path)
+                    guard attrs[.type] as? FileAttributeType == .typeRegular else {
+                        throw CocoaError(.fileReadUnsupportedScheme)
+                    }
                     try fm.copyItem(at: readURL, to: dest)
                 } catch { copyErr = error }
             }
@@ -63,8 +66,13 @@ enum ExternalFileImporter {
             items: [PendingShare.Item(kind: .attachment, value: stagedName)],
             timestamp: Date()
         )
-        SharedContainerStore.savePendingShare(share)
-        importLog.info("[Share] ingest: staged \(url.lastPathComponent) as \(stagedName) and raising pending share")
+        guard SharedContainerStore.attachmentURL(named: stagedName) != nil,
+              SharedContainerStore.savePendingShare(share) else {
+            SharedContainerStore.removeSharedFiles(named: [stagedName])
+            importLog.error("[Share] ingest: failed to commit incoming file; not raising pending share")
+            return false
+        }
+        importLog.info("[Share] ingest: committed incoming file and raising pending share")
         Task { @MainActor in coordinator.raisePendingShare() }
         return true
     }

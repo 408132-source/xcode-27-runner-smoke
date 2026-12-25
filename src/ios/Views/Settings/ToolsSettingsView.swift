@@ -1,7 +1,12 @@
 import Foundation
+import CoreFoundation
+
+#if !ENGINEERING_POLICY_TEST
+import Combine
 import SwiftUI
 import UserNotifications
 
+@MainActor
 struct ToolsSettingsView: View {
     @AppStorage(AgentToolSwitch.browser.key) private var browserEnabled: Bool = AgentToolSwitch.browser.defaultValue
     @AppStorage(AgentToolSwitch.webSearch.key) private var webSearchEnabled: Bool = AgentToolSwitch.webSearch.defaultValue
@@ -13,20 +18,10 @@ struct ToolsSettingsView: View {
     @AppStorage(UserAskSettings.notifyInBackgroundKey) private var userAskNotify: Bool = UserAskSettings.defaultNotifyInBackground
     @State private var notificationsDenied = false
 
-    // Engineering switches are a separate policy plane. They do not own or
-    // modify AgentToolSwitch, and they do not invoke any engineering action.
-    @AppStorage(EngineeringCapability.diagnostics.storageKey)
-    private var engineeringDiagnosticsEnabled: Bool = EngineeringCapability.diagnostics.defaultEnabled
-    @AppStorage(EngineeringCapability.build.storageKey)
-    private var engineeringBuildEnabled: Bool = EngineeringCapability.build.defaultEnabled
-    @AppStorage(EngineeringCapability.cache.storageKey)
-    private var engineeringCacheEnabled: Bool = EngineeringCapability.cache.defaultEnabled
-    @AppStorage(EngineeringCapability.migration.storageKey)
-    private var engineeringMigrationEnabled: Bool = EngineeringCapability.migration.defaultEnabled
-    @AppStorage(EngineeringCapability.mcp.storageKey)
-    private var engineeringMCPEnabled: Bool = EngineeringCapability.mcp.defaultEnabled
-    @AppStorage(EngineeringCapability.device.storageKey)
-    private var engineeringDeviceEnabled: Bool = EngineeringCapability.device.defaultEnabled
+    // Use the same strict snapshot as the gate, never AppStorage's permissive
+    // Bool conversion. These preferences do not change AgentToolSwitch.
+    @State private var engineeringPolicy = EngineeringCapabilityPolicy.stored()
+    @State private var engineeringWriteFailed = false
 
     var body: some View {
         Form {
@@ -47,6 +42,14 @@ struct ToolsSettingsView: View {
         }
         .navigationTitle(AppLocalized("Agent Tools"))
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { engineeringPolicy = .stored() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)) { _ in
+                engineeringPolicy = .stored()
+            }
+        .alert("Could not save the engineering preference", isPresented: $engineeringWriteFailed) {
+            Button("OK", role: .cancel) {}
+        }
         .task {
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             notificationsDenied = status == .denied
@@ -70,8 +73,9 @@ struct ToolsSettingsView: View {
                 HStack {
                     Text(AppLocalized("Effective Now")).padding(.leading, Self.subRowIndent)
                     Spacer()
-                    Text(searchAvailability)
-                        .foregroundStyle(searchAvailability == AppLocalized("Available") ? .secondary : .orange)
+                    let availability = searchAvailability
+                    Text(availability)
+                        .foregroundStyle(availability == AppLocalized("Currently unavailable") ? Color.orange : Color.secondary)
                 }
             }
         } header: {
@@ -95,6 +99,20 @@ struct ToolsSettingsView: View {
                 Text(ISHKernel.shared.isBooted ? AppLocalized("Running") : AppLocalized("Not running"))
                     .foregroundStyle(ISHKernel.shared.isBooted ? Color.green : Color.secondary)
             }
+            LabeledContent("Deep Rootless control") {
+                Text(RootlessControlPolicy.statusText)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Rootless action surface") {
+                ForEach(RootlessAction.allCases) { action in
+                    HStack {
+                        Text(action.title)
+                        Spacer()
+                        Text(action.isReadOnly ? "Read-only" : "Write / high risk")
+                            .font(.caption).foregroundStyle(action.isReadOnly ? Color.secondary : Color.orange)
+                    }
+                }
+            }
         } header: {
             Text(AppLocalized("Runtime environment"))
         } footer: {
@@ -104,6 +122,17 @@ struct ToolsSettingsView: View {
 
     @ViewBuilder
     private var engineeringPolicySections: some View {
+        Section {
+            NavigationLink {
+                EngineeringWorkspaceList()
+            } label: {
+                Label("Choose Session Workspace", systemImage: "folder")
+            }
+        } header: {
+            Text("Engineering • Global Preferences")
+        } footer: {
+            Text("Project overrides are unavailable until you select a local workspace. Global switches only set limits. They do not verify capabilities, authorize operations, or grant access to a device.")
+        }
         engineeringCapabilitySection(group: .review, capabilities: [.diagnostics, .migration])
         engineeringCapabilitySection(group: .execution, capabilities: [.build, .cache])
         engineeringCapabilitySection(group: .external, capabilities: [.mcp])
@@ -119,58 +148,51 @@ struct ToolsSettingsView: View {
                 engineeringCapabilityRow(capability)
             }
         } header: {
-            Text(AppLocalized(group.title))
+            Text(LocalizedStringKey(group.title))
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(AppLocalized(group.footer))
+                Text(LocalizedStringKey(group.footer))
                 if group == .review {
-                    Text(AppLocalized("Every future engineering command still requires an explicit confirmation. This settings page only changes policy; it does not run commands or connect to a device."))
+                    Text("Every future engineering command still requires explicit confirmation. Changing preferences does not run commands.")
                 }
-                Text(AppLocalized("No active project is selected here. Project overrides apply only when a future entry point supplies a verified canonical project identity."))
-                    .foregroundStyle(.secondary)
-                Text(AppLocalized("Project overrides can only narrow an enabled global capability. A global OFF or unknown state always denies."))
-                    .foregroundStyle(.secondary)
             }
         }
     }
 
+    @ViewBuilder
     private func engineeringCapabilityRow(_ capability: EngineeringCapability) -> some View {
-        let policy = EngineeringCapabilityPolicy.stored()
-        let status = policy.status(for: capability)
-        let effectiveState: EngineeringCapabilityState = capability == .cache &&
-            policy.status(for: .build).effectiveState != .enabled
-            ? .disabled : status.effectiveState
-        let effectiveLabel = AppLocalized("Effective")
-        return Toggle(isOn: engineeringBinding(for: capability)) {
-            HStack(spacing: Self.toolIconSpacing) {
-                Image(systemName: capability.systemImage)
-                    .font(.system(size: 14))
-                    .foregroundStyle(engineeringStateColor(status.effectiveState))
-                    .frame(width: Self.toolIconColumn)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(AppLocalized(capability.title))
-                    Text(AppLocalized(capability.description))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("\(effectiveLabel): \(effectiveState.title)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(engineeringStateColor(effectiveState))
-                }
+        let status = engineeringPolicy.status(for: capability)
+        let label = HStack(spacing: Self.toolIconSpacing) {
+            Image(systemName: capability.systemImage)
+                .font(.system(size: 14))
+                .foregroundStyle(engineeringStateColor(status.effectiveState))
+                .frame(width: Self.toolIconColumn)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LocalizedStringKey(capability.title))
+                Text(LocalizedStringKey(capability.description))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                EngineeringPolicySummary(status: status)
             }
         }
-            .disabled(status.globalState == .unknown || (capability == .cache && EngineeringCapabilityPolicy.stored().status(for: .build).effectiveState != .enabled))
-            .accessibilityValue(effectiveState.title)
+        if status.globalState == .unknown {
+            label
+            Button("Repair by Switching Off") { saveGlobal(false, for: capability) }
+        } else {
+            Toggle(isOn: Binding(
+                get: { status.globalState == .enabled },
+                set: { saveGlobal($0, for: capability) }
+            )) { label }
+            // Preserve a saved Cache preference if Build is suspended, but
+            // allow the user to turn it off. Never silently enable Build.
+            .disabled(capability == .cache && status.globalState != .enabled &&
+                      engineeringPolicy.status(for: .build).effectiveState != .enabled)
+        }
     }
 
-    private func engineeringBinding(for capability: EngineeringCapability) -> Binding<Bool> {
-        switch capability {
-        case .diagnostics: return $engineeringDiagnosticsEnabled
-        case .build: return $engineeringBuildEnabled
-        case .cache: return $engineeringCacheEnabled
-        case .migration: return $engineeringMigrationEnabled
-        case .mcp: return $engineeringMCPEnabled
-        case .device: return $engineeringDeviceEnabled
-        }
+    private func saveGlobal(_ enabled: Bool, for capability: EngineeringCapability) {
+        engineeringWriteFailed = !EngineeringCapabilityPolicy.setStoredGlobal(enabled, for: capability)
+        engineeringPolicy = .stored()
     }
 
     private func engineeringStateColor(_ state: EngineeringCapabilityState) -> Color {
@@ -182,7 +204,7 @@ struct ToolsSettingsView: View {
     }
 
     private var searchAvailability: String {
-        if DirectSearchSettings.isCurrentSession(webSearchSource) {
+        if webSearchSource == DirectSearchSettings.currentSessionSource {
             return AppLocalized("Checked in the active chat")
         }
         guard DirectSearchSettings.resolve(source: webSearchSource, sessionId: nil, current: { nil }) != nil else {
@@ -245,6 +267,166 @@ struct ToolsSettingsView: View {
     }
 }
 
+// Project selection is explicit and local to this navigation stack. A title
+// or the guest's shared /var/minis/workspace mount is never used as a key.
+@MainActor
+private struct EngineeringWorkspaceList: View {
+    @State private var choices: [ChatSession]?
+
+    var body: some View {
+        List {
+            Section {
+                if let choices {
+                    if choices.isEmpty { Text("No local sessions available.") }
+                    ForEach(choices) { session in
+                        NavigationLink {
+                            EngineeringWorkspaceOverrides(sessionID: session.id)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(session.title ?? AppLocalized("Untitled"))
+                                Text("\(session.id)/workspace").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } else {
+                    ProgressView()
+                }
+            } footer: {
+                Text("Choose an existing workspace as the project boundary. Restrictions apply to the entire workspace, not individual repositories. This does not mark its contents as trusted.")
+            }
+        }
+        .navigationTitle("Session Workspace")
+        .task {
+            let sessions = await ChatStore.shared.listSessions()
+            guard !Task.isCancelled else { return }
+            choices = sessions.filter { !$0.isChild && !$0.isRemote && UUID(uuidString: $0.id) != nil }
+        }
+    }
+}
+
+@MainActor
+private struct EngineeringWorkspaceOverrides: View {
+    let sessionID: String
+    @Environment(\.scenePhase) private var phase
+    @State private var project: EngineeringProjectIdentity?
+    @State private var policy = EngineeringCapabilityPolicy.defaults
+    @State private var loading = true
+    @State private var saving = false
+    @State private var writeFailed = false
+
+    var body: some View {
+        Form {
+            Section {
+                Text("\(sessionID)/workspace").font(.caption.monospaced())
+                if loading {
+                    ProgressView()
+                } else if project == nil {
+                    Text("Workspace unavailable. Select an existing, local session directory that is not a link.")
+                        .foregroundStyle(.orange)
+                }
+            } footer: {
+                Text("Overrides can only turn features off. Inherit removes the restriction; it never overrides a global limit or grants permission to run a command.")
+            }
+            if let project {
+                ForEach(EngineeringCapability.allCases) { capability in
+                    overrideSection(for: capability, project: project)
+                }
+                .disabled(saving)
+            }
+        }
+        .navigationTitle("Project Overrides")
+        .task(id: phase) {
+            project = nil
+            loading = true
+            guard phase == .active else { return }
+            let verified = await Self.verify(sessionID)
+            guard !Task.isCancelled else { return }
+            if let verified { policy = .stored(for: verified) }
+            project = verified
+            loading = false
+        }
+        .onDisappear { project = nil }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)) { _ in
+                if let project { policy = .stored(for: project) }
+            }
+        .alert("Could not save the workspace restriction", isPresented: $writeFailed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func overrideSection(for capability: EngineeringCapability, project: EngineeringProjectIdentity) -> some View {
+        let status = policy.status(for: capability, project: project)
+        return Section {
+            if let restriction = status.projectOverride {
+                Picker("Workspace restriction", selection: Binding(
+                    get: { restriction },
+                    set: { save($0, for: capability, project: project) }
+                )) {
+                    Text("Inherit Global").tag(EngineeringProjectOverride.inherit)
+                    Text("Disable Here").tag(EngineeringProjectOverride.disabled)
+                }
+                .pickerStyle(.segmented)
+            } else {
+                Text("Invalid override • Blocked").foregroundStyle(.orange)
+                Button("Repair by Disabling for Workspace") {
+                    save(.disabled, for: capability, project: project)
+                }
+            }
+            EngineeringPolicySummary(status: status)
+        } header: {
+            Text(LocalizedStringKey(capability.title))
+        }
+    }
+
+    // Re-check the live database and the host directory before every edit,
+    // outside the UI actor. Never create a missing directory or follow a link.
+    nonisolated private static func verify(_ id: String) async -> EngineeringProjectIdentity? {
+        let sessions = await ChatStore.shared.listSessions()
+        guard sessions.contains(where: { $0.id == id && !$0.isChild && !$0.isRemote }) else { return nil }
+        return .sessionWorkspace(id: id, base: AIChatViewModel.minisPersistentBase,
+                                 directory: AIChatViewModel.minisWorkspacePersistentDir(for: id))
+    }
+
+    private func save(_ restriction: EngineeringProjectOverride, for capability: EngineeringCapability,
+                      project expected: EngineeringProjectIdentity) {
+        guard !saving else { return }
+        saving = true
+        Task { @MainActor in
+            defer { saving = false }
+            let current = await Self.verify(sessionID)
+            guard project == expected, phase == .active else { return }
+            guard current == expected else { project = nil; return }
+            writeFailed = !EngineeringCapabilityPolicy.setStoredProjectOverride(
+                restriction, for: capability, project: expected)
+            policy = .stored(for: expected)
+        }
+    }
+}
+
+private struct EngineeringPolicySummary: View {
+    let status: EngineeringCapabilityStatus
+
+    var body: some View {
+        let global = AppLocalized(String.LocalizationValue(status.globalState.title))
+        let effective = AppLocalized(String.LocalizationValue(status.effectiveState.title))
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Global: \(global) • Policy: \(effective)")
+            switch status.reason {
+            case .globalEnabled: Text("Capability unverified • Execution blocked")
+            case .globalDisabled: Text("Blocked globally")
+            case .projectDisabled: Text("Blocked for this workspace")
+            case .unknownGlobalState: Text("Invalid global setting • Blocked")
+            case .dependencyDisabled: Text("Blocked • Build & Test is off")
+            case .dependencyUnknown: Text("Blocked • Build & Test is unknown")
+            case .invalidProjectIdentity, .unknownProjectOverride: Text("Workspace policy unknown • Blocked")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(status.effectiveState == .unknown ? Color.orange : Color.secondary)
+    }
+}
+#endif
 
 // MARK: - Engineering capability policy
 
@@ -318,7 +500,7 @@ enum EngineeringCapabilityGroup: String, CaseIterable, Equatable, Sendable {
 
     var footer: String {
         switch self {
-        case .review: return "Read-only review capabilities are available by default."
+        case .review: return "Only read-only diagnostics is on by default. Migration Audit is off."
         case .execution: return "Build & test and related evidence/cache are off by default."
         case .external: return "External tools are off by default and require an approved server."
         case .device: return "Device and rootless capabilities are read-only and off by default."
@@ -343,30 +525,37 @@ enum EngineeringCapabilityState: String, CaseIterable, Codable, Equatable, Senda
 /// The only project override values exposed by the policy are inherit and
 /// disabled. There is deliberately no per-project `enabled` case, so a
 /// project can never widen a global capability.
-enum EngineeringProjectOverride: String, Codable, Equatable, Sendable {
+enum EngineeringProjectOverride: String, Codable, Hashable, Sendable {
     case inherit
     case disabled
 }
 
-/// Canonical, non-secret project identity used by future entry points.
-struct EngineeringProjectIdentity: Hashable, Codable, Sendable {
+/// A scope, not proof of trust. Do not synthesize Decodable: that would
+/// bypass directory validation. The guest mount is shared across sessions.
+struct EngineeringProjectIdentity: Hashable, Sendable {
     let canonicalPath: String
 
     init?(path: String) {
-        let raw = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty, !raw.contains("\0") else { return nil }
+        guard path.hasPrefix("/"), !path.contains("\0"), !path.split(separator: "/").contains("..") else { return nil }
+        let dir = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard dir.path != "/", FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        canonicalPath = dir.path
+    }
 
-        let expanded = NSString(string: raw).expandingTildeInPath
-        let url: URL
-        if expanded.hasPrefix("/") {
-            url = URL(fileURLWithPath: expanded)
-        } else {
-            url = URL(fileURLWithPath: expanded,
-                      relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+    static func sessionWorkspace(id: String, base: URL, directory: URL) -> Self? {
+        guard UUID(uuidString: id) != nil, base.isFileURL, directory.isFileURL else { return nil }
+        let session = base.appendingPathComponent(id, isDirectory: true)
+        let expected = session.appendingPathComponent("workspace", isDirectory: true)
+        guard expected.path == directory.path else { return nil }
+        for url in [base, session, expected] {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attrs[.type] as? FileAttributeType == .typeDirectory else { return nil }
         }
-        let canonical = url.standardizedFileURL.resolvingSymlinksInPath().path
-        guard canonical.hasPrefix("/") else { return nil }
-        canonicalPath = canonical
+        guard let root = Self(path: base.path), let project = Self(path: expected.path),
+              project.canonicalPath == "\(root.canonicalPath)/\(id)/workspace" else { return nil }
+        return project
     }
 
     /// A stable opaque key avoids putting the project path in UserDefaults.
@@ -389,12 +578,15 @@ enum EngineeringCapabilityStatusReason: String, Codable, Equatable, Sendable {
     case unknownProjectOverride
     case unknownGlobalState
     case invalidProjectIdentity
+    case dependencyDisabled
+    case dependencyUnknown
 }
 
 struct EngineeringCapabilityStatus: Equatable, Sendable {
     let capability: EngineeringCapability
     let globalState: EngineeringCapabilityState
-    let projectOverride: EngineeringProjectOverride
+    /// nil means corrupt or unread, never inherit.
+    let projectOverride: EngineeringProjectOverride?
     let effectiveState: EngineeringCapabilityState
     let reason: EngineeringCapabilityStatusReason
 }
@@ -424,6 +616,32 @@ struct EngineeringCapabilityPolicy: Equatable, Sendable {
         return EngineeringCapabilityPolicy(globalStates: states)
     }()
 
+    // A global-only disk snapshot cannot stand in for an unread project's
+    // overrides. Pure in-memory fixtures contain their complete rule set.
+    private enum Scope: Equatable, Sendable {
+        case inMemory
+        case stored(EngineeringProjectIdentity?)
+    }
+    private var scope = Scope.inMemory
+
+    private static func strictBool(_ raw: Any) -> Bool? {
+        // NSNumber(1) as? Bool can succeed on Darwin; the plist type matters.
+        guard let number = raw as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
+    @discardableResult
+    static func setStoredGlobal(_ enabled: Bool, for capability: EngineeringCapability,
+                                defaults: UserDefaults = .standard) -> Bool {
+        let policy = stored(from: defaults)
+        if enabled {
+            guard policy.globalStates[capability] != .unknown,
+                  capability != .cache || policy.status(for: .build).effectiveState == .enabled else { return false }
+        }
+        defaults.set(enabled, forKey: capability.storageKey)
+        return defaults.object(forKey: capability.storageKey).flatMap(strictBool) == enabled
+    }
+
     /// Malformed persisted values are unknown, never silently enabled.
     static func stored(from defaults: UserDefaults = .standard) -> EngineeringCapabilityPolicy {
         var states: [EngineeringCapability: EngineeringCapabilityState] = [:]
@@ -432,13 +650,15 @@ struct EngineeringCapabilityPolicy: Equatable, Sendable {
                 states[capability] = capability.defaultEnabled ? .enabled : .disabled
                 continue
             }
-            guard let value = raw as? Bool else {
+            guard let value = strictBool(raw) else {
                 states[capability] = .unknown
                 continue
             }
             states[capability] = value ? .enabled : .disabled
         }
-        return EngineeringCapabilityPolicy(globalStates: states)
+        var policy = EngineeringCapabilityPolicy(globalStates: states)
+        policy.scope = .stored(nil)
+        return policy
     }
 
     /// Project overrides are keyed by the opaque canonical identity and can
@@ -462,40 +682,38 @@ struct EngineeringCapabilityPolicy: Equatable, Sendable {
         for capability in EngineeringCapability.allCases {
             let key = projectStorageKey(capability, project)
             guard let raw = defaults.object(forKey: key) else { continue }
-            var disabledIDs = disabled[capability] ?? []
-            var unknownIDs = unknown[capability] ?? []
-            if let value = raw as? Bool, value {
-                disabledIDs.insert(project.storageID)
-                unknownIDs.remove(project.storageID)
+            if strictBool(raw) == true {
+                disabled[capability, default: []].insert(project.storageID)
             } else {
-                // `false` would be a widening override; malformed data also
-                // fails closed instead of being treated as inherit.
-                unknownIDs.insert(project.storageID)
-                disabledIDs.remove(project.storageID)
+                // Only a missing key means inherit. Even boolean false is invalid.
+                unknown[capability, default: []].insert(project.storageID)
             }
-            disabled[capability] = disabledIDs
-            unknown[capability] = unknownIDs
         }
         policy = EngineeringCapabilityPolicy(
             globalStates: policy.globalStates,
             projectDisabledIDs: disabled,
             projectUnknownIDs: unknown
         )
+        policy.scope = .stored(project)
         return policy
     }
 
+    @discardableResult
     static func setStoredProjectOverride(
         _ override: EngineeringProjectOverride,
         for capability: EngineeringCapability,
         project: EngineeringProjectIdentity,
         defaults: UserDefaults = .standard
-    ) {
+    ) -> Bool {
         let key = projectStorageKey(capability, project)
         switch override {
         case .inherit:
+            if let raw = defaults.object(forKey: key), strictBool(raw) != true { return false }
             defaults.removeObject(forKey: key)
+            return defaults.object(forKey: key) == nil
         case .disabled:
             defaults.set(true, forKey: key)
+            return defaults.object(forKey: key).flatMap(strictBool) == true
         }
     }
 
@@ -504,59 +722,36 @@ struct EngineeringCapabilityPolicy: Equatable, Sendable {
         project: EngineeringProjectIdentity? = nil
     ) -> EngineeringCapabilityStatus {
         let global = globalStates[capability] ?? .unknown
-        switch global {
-        case .unknown:
-            return EngineeringCapabilityStatus(
-                capability: capability,
-                globalState: .unknown,
-                projectOverride: .inherit,
-                effectiveState: .unknown,
-                reason: .unknownGlobalState
-            )
-        case .disabled:
-            return EngineeringCapabilityStatus(
-                capability: capability,
-                globalState: .disabled,
-                projectOverride: .inherit,
-                effectiveState: .disabled,
-                reason: .globalDisabled
-            )
-        case .enabled:
-            guard let project else {
-                return EngineeringCapabilityStatus(
-                    capability: capability,
-                    globalState: .enabled,
-                    projectOverride: .inherit,
-                    effectiveState: .enabled,
-                    reason: .globalEnabled
-                )
+        var restriction: EngineeringProjectOverride? = .inherit
+        var validScope = true
+        if let project {
+            if case let .stored(loaded) = scope, loaded != project {
+                validScope = false
+                restriction = nil
+            } else if projectUnknownIDs[capability]?.contains(project.storageID) == true {
+                restriction = nil
+            } else if projectDisabledIDs[capability]?.contains(project.storageID) == true {
+                restriction = .disabled
             }
-            if projectUnknownIDs[capability]?.contains(project.storageID) == true {
-                return EngineeringCapabilityStatus(
-                    capability: capability,
-                    globalState: .enabled,
-                    projectOverride: .inherit,
-                    effectiveState: .unknown,
-                    reason: .unknownProjectOverride
-                )
-            }
-            if projectDisabledIDs[capability]?.contains(project.storageID) == true {
-                return EngineeringCapabilityStatus(
-                    capability: capability,
-                    globalState: .enabled,
-                    projectOverride: .disabled,
-                    effectiveState: .disabled,
-                    reason: .projectDisabled
-                )
-            }
-            return EngineeringCapabilityStatus(
-                capability: capability,
-                globalState: .enabled,
-                projectOverride: .inherit,
-                effectiveState: .enabled,
-                reason: .globalEnabled
-            )
         }
+        func result(_ state: EngineeringCapabilityState,
+                    _ reason: EngineeringCapabilityStatusReason) -> EngineeringCapabilityStatus {
+            EngineeringCapabilityStatus(capability: capability, globalState: global,
+                                        projectOverride: restriction, effectiveState: state, reason: reason)
+        }
+        if global == .unknown { return result(.unknown, .unknownGlobalState) }
+        if global == .disabled { return result(.disabled, .globalDisabled) }
+        if !validScope { return result(.unknown, .invalidProjectIdentity) }
+        if restriction == nil { return result(.unknown, .unknownProjectOverride) }
+        if restriction == .disabled { return result(.disabled, .projectDisabled) }
+        if capability == .cache {
+            switch status(for: .build, project: project).effectiveState {
+            case .unknown: return result(.unknown, .dependencyUnknown)
+            case .disabled: return result(.disabled, .dependencyDisabled)
+            case .enabled: break
+            }
+        }
+        return result(.enabled, .globalEnabled)
     }
 
     func status(for capability: EngineeringCapability, projectPath: String?) -> EngineeringCapabilityStatus {
@@ -569,7 +764,7 @@ struct EngineeringCapabilityPolicy: Equatable, Sendable {
             return EngineeringCapabilityStatus(
                 capability: capability,
                 globalState: .enabled,
-                projectOverride: .inherit,
+                projectOverride: nil,
                 effectiveState: .unknown,
                 reason: .invalidProjectIdentity
             )
@@ -598,11 +793,13 @@ struct EngineeringCapabilityPolicy: Equatable, Sendable {
         }
         next[capability] = disabled
         nextUnknown[capability] = unknown
-        return EngineeringCapabilityPolicy(
+        var policy = EngineeringCapabilityPolicy(
             globalStates: globalStates,
             projectDisabledIDs: next,
             projectUnknownIDs: nextUnknown
         )
+        policy.scope = scope
+        return policy
     }
 }
 
@@ -630,18 +827,15 @@ enum EngineeringCommandGate {
         explicitConfirmation: Bool
     ) -> EngineeringCommandGateDecision {
         let status = policy.status(for: capability, project: project)
-        let dependencyState = capability == .cache ? policy.status(for: .build, project: project).effectiveState : .enabled
-        guard capability != .cache || dependencyState == .enabled else {
-            if dependencyState == .unknown { return .denied(.capabilityUnknown) }
-            return .denied(.dependencyDisabled)
-        }
         switch status.effectiveState {
         case .unknown:
             return .denied(.capabilityUnknown)
         case .disabled:
             if status.globalState == .disabled { return .denied(.globallyDisabled) }
+            if status.reason == .dependencyDisabled { return .denied(.dependencyDisabled) }
             return .denied(.projectDisabled)
         case .enabled:
+            guard project != nil else { return .denied(.capabilityUnknown) }
             guard explicitConfirmation else { return .denied(.confirmationRequired) }
             return .allowed
         }

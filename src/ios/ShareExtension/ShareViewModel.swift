@@ -15,6 +15,7 @@ final class ShareViewModel {
     /// `ShareItemRules.reduce` decide what one share keeps.
     private var candidates: [ShareItemRules.Candidate] = []
     private var currentGroup = 0
+    private var finalized = false
 
     /// How many items this share produced (after `processExtensionItems`).
     var itemCount: Int { pendingItems.count }
@@ -34,7 +35,10 @@ final class ShareViewModel {
             currentGroup = group
 
             for provider in attachments {
-                if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                guard !finalized, !Task.isCancelled else { return }
+                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    await processURL(provider, type: UTType.fileURL.identifier)
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     await processURL(provider)
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                     await processText(provider)
@@ -54,6 +58,8 @@ final class ShareViewModel {
     /// Also called when processing is cut short by the extension's time limit,
     /// so whatever was loaded by then is still delivered.
     func finalizeItems() {
+        guard !finalized else { return }
+        finalized = true
         let kept = ShareItemRules.reduce(candidates)
         if kept.count != candidates.count {
             NSLog("[ShareExt] rules kept %d of %d loaded values", kept.count, candidates.count)
@@ -77,43 +83,43 @@ final class ShareViewModel {
     }
 
     private func add(_ source: ShareItemRules.Candidate.Source, _ value: String) {
+        guard !finalized, !Task.isCancelled else {
+            if source == .attachment { SharedContainerStore.removeSharedFiles(named: [value]) }
+            return
+        }
         candidates.append(.init(source: source, value: value, group: currentGroup))
     }
 
-    /// Save pending share and return true on success.
-    /// [T-share-buffer-merge] MERGE with any unconsumed previous share instead
-    /// of overwriting it. Rapid consecutive shares (user shares screenshot A,
-    /// then B a few seconds later, before the main app ran
-    /// processPendingShare) used to silently lose A: this save() replaced the
-    /// App Group record wholesale. Attachment file names are UUID-suffixed so
-    /// the merged item lists never collide on disk. The 300s window matches
-    /// checkForPendingShare's staleness cutoff; anything older is abandoned
-    /// content whose files the main app will clean up.
     func save() -> Bool {
         guard !pendingItems.isEmpty else { return false }
-        var items = pendingItems
-        if let existing = SharedContainerStore.loadPendingShare(),
-           Date().timeIntervalSince(existing.timestamp) < 300 {
-            NSLog("[ShareExt] save: merging %d existing unconsumed items with %d new",
-                  existing.items.count, pendingItems.count)
-            // [T-share-one-link] The same link shared twice in a row stays one line.
-            items = ShareItemRules.merge(existing: existing.items, new: items)
+        let saved = SharedContainerStore.updatePendingShare { existing in
+            var items = pendingItems
+            if let existing {
+                items = ShareItemRules.merge(existing: existing.items, new: items)
+            }
+            return PendingShare(items: items, timestamp: Date())
         }
-        let share = PendingShare(items: items, timestamp: Date())
-        return SharedContainerStore.savePendingShare(share)
+        if !saved { SharedContainerStore.removeSharedFiles(for: pendingItems) }
+        return saved
     }
 
     // MARK: - Processors
 
-    private func processURL(_ provider: NSItemProvider) async {
-        guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier),
-              let url = item as? URL else { return }
+    private func processURL(_ provider: NSItemProvider, type: String = UTType.url.identifier) async {
+        guard let item = try? await provider.loadItem(forTypeIdentifier: type),
+              let url = item as? URL else {
+            if !finalized { await processFile(provider) }
+            return
+        }
+        guard !finalized else { return }
 
         // file:// URLs are local files — treat them as file attachments, not
         // inline text.  Add the candidate only after a verified copy exists.
         if url.isFileURL {
             if let fileName = copyFileToShared(from: url) {
                 add(.attachment, fileName)
+            } else {
+                await processFile(provider)
             }
             return
         }
@@ -127,9 +133,11 @@ final class ShareViewModel {
     /// failed copy therefore produces no candidate and never overwrites a
     /// concurrent share's file.
     private func copyFileToShared(from url: URL, suggestedName: String? = nil) -> String? {
+        guard url.isFileURL else { return nil }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
 
+        guard Self.isRegularSharedFile(url) else { return nil }
         // Keep the existing image behaviour for local image URLs.
         let ext = url.pathExtension.lowercased()
         if ["jpg", "jpeg", "png", "gif", "webp", "heic"].contains(ext),
@@ -139,7 +147,7 @@ final class ShareViewModel {
             return copyDataToShared(jpegData, suggestedName: "shared-image.jpg")
         }
 
-        return copyFileToSharedContainer(from: url, suggestedName: suggestedName ?? url.lastPathComponent)
+        return Self.copyFileToSharedContainer(from: url, suggestedName: suggestedName ?? url.lastPathComponent)
     }
 
     /// Copy bytes supplied directly by an item provider.  This is the fallback
@@ -153,13 +161,13 @@ final class ShareViewModel {
             return nil
         }
 
-        let fileName = uniqueSharedFileName(suggestedName)
+        let fileName = Self.uniqueSharedFileName(suggestedName)
         let destination = dir.appendingPathComponent(fileName)
         let temporary = dir.appendingPathComponent(".\(UUID().uuidString).part")
         do {
             try data.write(to: temporary, options: .atomic)
             try FileManager.default.moveItem(at: temporary, to: destination)
-            guard isRegularSharedFile(destination) else {
+            guard Self.isRegularSharedFile(destination) else {
                 try? FileManager.default.removeItem(at: destination)
                 return nil
             }
@@ -171,7 +179,7 @@ final class ShareViewModel {
         }
     }
 
-    private func copyFileToSharedContainer(from source: URL, suggestedName: String) -> String? {
+    private nonisolated static func copyFileToSharedContainer(from source: URL, suggestedName: String) -> String? {
         guard let dir = SharedContainerStore.sharedFileDirectory else { return nil }
         let fm = FileManager.default
         do {
@@ -184,19 +192,20 @@ final class ShareViewModel {
         // UUID names make parallel extension invocations independent.  The
         // destination is never passed with overwrite semantics.
         for _ in 0..<3 {
-            let fileName = uniqueSharedFileName(suggestedName)
+            let fileName = Self.uniqueSharedFileName(suggestedName)
             let destination = dir.appendingPathComponent(fileName)
             let temporary = dir.appendingPathComponent(".\(UUID().uuidString).part")
             do {
                 let accessed = source.startAccessingSecurityScopedResource()
                 defer { if accessed { source.stopAccessingSecurityScopedResource() } }
+                guard Self.isRegularSharedFile(source) else { return nil }
                 try fm.copyItem(at: source, to: temporary)
-                guard isRegularSharedFile(temporary) else {
+                guard Self.isRegularSharedFile(temporary) else {
                     try? fm.removeItem(at: temporary)
                     return nil
                 }
                 try fm.moveItem(at: temporary, to: destination)
-                guard isRegularSharedFile(destination) else {
+                guard Self.isRegularSharedFile(destination) else {
                     try? fm.removeItem(at: destination)
                     return nil
                 }
@@ -211,23 +220,28 @@ final class ShareViewModel {
         return nil
     }
 
-    private func uniqueSharedFileName(_ suggestedName: String) -> String {
+    private nonisolated static func uniqueSharedFileName(_ suggestedName: String) -> String {
         let base = URL(fileURLWithPath: suggestedName).lastPathComponent
         let safe = base.isEmpty || base == "." || base == ".." ? "shared-file" : base
         return "shared-\(UUID().uuidString.prefix(8))_\(safe)"
     }
 
-    private func isRegularSharedFile(_ url: URL) -> Bool {
+    private nonisolated static func isRegularSharedFile(_ url: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
         return (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
     }
 
     private func processText(_ provider: NSItemProvider) async {
         guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier),
-              let text = item as? String else { return }
-
-        // Long text becomes a file in `finalizeItems`, after the rules ran.
-        add(.text, text)
+              !finalized else { return }
+        // Files may advertise public.plain-text but vend the document URL;
+        // preserve the file instead of dropping it on a failed String cast.
+        if let url = item as? URL, url.isFileURL {
+            if let fileName = copyFileToShared(from: url) { add(.attachment, fileName) }
+        } else if let text = (item as? String) ?? (item as? Data).flatMap({ String(data: $0, encoding: .utf8) }),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            add(.text, text)
+        }
     }
 
     private func processImage(_ provider: NSItemProvider) async {
@@ -250,12 +264,12 @@ final class ShareViewModel {
     }
 
     private func processVideo(_ provider: NSItemProvider) async {
-        if let url = await loadFileRepresentation(from: provider, typeIdentifier: UTType.movie.identifier),
-           let fileName = copyFileToShared(from: url, suggestedName: url.lastPathComponent) {
+        if let fileName = await stageFileRepresentation(from: provider, typeIdentifier: UTType.movie.identifier) {
             add(.attachment, fileName)
             return
         }
 
+        guard !finalized else { return }
         // A few providers expose a URL only through loadItem.
         if let item = try? await provider.loadItem(forTypeIdentifier: UTType.movie.identifier),
            let url = (item as? URL) ?? (item as? NSURL).map({ $0 as URL }),
@@ -272,13 +286,12 @@ final class ShareViewModel {
         guard let typeIdentifier = fileTypeIdentifier(for: provider) else { return }
         let suggestedName = provider.suggestedName ?? "shared-file"
 
-        if let url = await loadFileRepresentation(from: provider, typeIdentifier: typeIdentifier),
-           let fileName = copyFileToShared(from: url, suggestedName: suggestedName) {
+        if let fileName = await stageFileRepresentation(from: provider, typeIdentifier: typeIdentifier) {
             add(.attachment, fileName)
             return
         }
 
-        if let item = try? await provider.loadItem(forTypeIdentifier: typeIdentifier) {
+        if !finalized, let item = try? await provider.loadItem(forTypeIdentifier: typeIdentifier), !finalized {
             if let url = (item as? URL) ?? (item as? NSURL).map({ $0 as URL }),
                let fileName = copyFileToShared(from: url, suggestedName: suggestedName) {
                 add(.attachment, fileName)
@@ -293,7 +306,7 @@ final class ShareViewModel {
 
     private func fileTypeIdentifier(for provider: NSItemProvider) -> String? {
         let ignored: Set<String> = [
-            UTType.url.identifier, UTType.plainText.identifier,
+            UTType.url.identifier, UTType.fileURL.identifier, UTType.plainText.identifier,
             UTType.image.identifier, UTType.movie.identifier
         ]
         let registered = provider.registeredTypeIdentifiers.filter { !ignored.contains($0) }
@@ -311,11 +324,23 @@ final class ShareViewModel {
             ? UTType.item.identifier : registered.first
     }
 
-    private func loadFileRepresentation(from provider: NSItemProvider,
-                                        typeIdentifier: String) async -> URL? {
-        await withCheckedContinuation { continuation in
-            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, _ in
-                continuation.resume(returning: url)
+    /// The temporary URL expires as soon as this callback returns. Finish
+    /// copying here (not on the awaiting main actor), and resume with our
+    /// private basename. `add` discards a copy that raced the deadline.
+    private func stageFileRepresentation(from provider: NSItemProvider, typeIdentifier: String) async -> String? {
+        let suggestion = provider.suggestedName
+        return await withCheckedContinuation { continuation in
+            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+                guard error == nil, let url, url.isFileURL else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                var name = suggestion ?? url.lastPathComponent
+                if (name as NSString).pathExtension.isEmpty, !url.pathExtension.isEmpty {
+                    name += "." + url.pathExtension
+                }
+                let staged = Self.copyFileToSharedContainer(from: url, suggestedName: name)
+                continuation.resume(returning: staged)
             }
         }
     }

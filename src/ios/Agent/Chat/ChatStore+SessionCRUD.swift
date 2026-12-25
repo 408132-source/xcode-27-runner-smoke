@@ -35,6 +35,7 @@ extension ChatStore {
         )
         session.parentSessionId = parentSessionId
         session.parentToolUseId = parentToolUseId
+        ChatAccessStore().seed(session.id, parent: parentSessionId)
 
         // [T-memory-enabled-new-session-bug] Explicitly write memory_enabled
         // from the global default. Previously the INSERT omitted the column

@@ -860,10 +860,25 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// redraw for the deadline.
     var stopTapLockedUntil: Date?
 
+    @Published private(set) var liveRunStartedAt: Date?
+    @Published private(set) var liveTools = LiveToolProgress()
+
+    func enqueueLiveTools(_ count: Int) -> UUID {
+        liveTools.enqueue(count)
+        return liveTools.runID
+    }
+
+    func receivedLiveToolResult(for run: UUID) {
+        guard run == liveTools.runID else { return }
+        liveTools.receive(for: run)
+    }
+
     @Published var isProcessing = false {
         didSet {
             _deinitSnapshot = "isProcessing=\(isProcessing) session=\(sessionId ?? "nil") draft=\(draftId ?? "nil")"
             if isProcessing && !oldValue {
+                liveRunStartedAt = Date()
+                liveTools = LiveToolProgress()
                 // Agent loop starting — defer iCloud sync sends until completion.
                 // [T-p0-sync-defer-refcount] Owner-keyed: two sessions can run
                 // loops concurrently (ViewModelCache + SessionConcurrencyManager),
@@ -892,6 +907,8 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
                 StreamingHangLogger.shared.acquire(reason: "isProcessing=true session=\(sessionId ?? "nil")")
                 #endif
             } else if !isProcessing && oldValue {
+                liveRunStartedAt = nil
+                if let pending = pendingActionReview { resolveActionReview(pending.id, .cancel) }
                 // [T-ios-defer-icloud-sync-after-stop] Agent loop finished. Do
                 // NOT flush the deferred iCloud push or replay a pull reload now
                 // — that immediate sync is what overwrote the just-finished
@@ -1536,6 +1553,10 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
             // RPC/intent entry points), so mirroring here means no caller has
             // to remember to do it.
             openCodeSessionBox.value = sessionId
+            if sessionId != oldValue {
+                if let request = pendingActionReview { resolveActionReview(request.id, .cancel) }
+                if sessionId == nil { localDraftAccess = ChatAccessStore().read(ChatAccessStore.newChats) }
+            }
         }
     }
 
@@ -1550,12 +1571,81 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     /// conversation.
     let openCodeSessionBox = OpenCodeSessionBox()
 
-    /// Session-scoped persona/permission policy. `inherit` keeps legacy
-    /// behavior until a session settings UI explicitly selects a profile.
-    var sessionPermissionProfile: SessionPermissionProfile = .inherited
+    // Read the current policy at schema and dispatch time, including for an
+    // already-running helper. Defaults are snapshotted at chat creation.
+    private var localDraftAccess = ChatAccessStore().read(ChatAccessStore.newChats)
+    @Published private(set) var accessRevision: UInt = 0
+    var chatAccess: ChatAccess {
+        let store = ChatAccessStore()
+        let own: ChatAccess
+        if let sessionId { own = store.read(ChatAccessStore.chat(sessionId)) }
+        else if let draftId { own = store.read(ChatAccessStore.draft(draftId), fallback: localDraftAccess) }
+        else { own = localDraftAccess }
+        guard let helper = helperConfig else { return own }
+        return own.narrowed(by: store.read(ChatAccessStore.chat(helper.parentSessionId)))
+    }
+    var sessionPermissionProfile: SessionPermissionProfile { chatAccess.profile }
+    func applyChatAccess(_ policy: ChatAccess) -> Bool {
+        guard helperConfig == nil, remoteDeviceId == nil, !isProcessing,
+              policy.persona.count <= ChatAccess.personaLimit else { return false }
+        let store = ChatAccessStore()
+        if let sessionId {
+            guard store.save(policy, to: ChatAccessStore.chat(sessionId)) else { return false }
+        } else if let draftId {
+            guard store.save(policy, to: ChatAccessStore.draft(draftId)) else { return false }
+        } else { localDraftAccess = policy }
+        accessRevision &+= 1
+        return true
+    }
+
+    @Published private(set) var pendingActionReview: ChatActionReview?
+    private var reviewReply: CheckedContinuation<Bool, Never>?
+    private var reviewTimeout: Task<Void, Never>?
+    func resolveActionReview(_ id: UUID, _ decision: ChatActionReview.Decision) {
+        guard let review = pendingActionReview, review.id == id, let reply = reviewReply else { return }
+        let accepted = review.accepts(decision, id: id, sessionID: sessionId,
+                                      now: ProcessInfo.processInfo.systemUptime, cancelled: userDidCancel)
+        reviewTimeout?.cancel()
+        reviewTimeout = nil
+        reviewReply = nil
+        pendingActionReview = nil
+        reply.resume(returning: accepted)
+    }
+
+    func authorizeTool(_ tool: String, id: String, arguments: String) async -> Bool {
+        let access = chatAccess
+        guard !Task.isCancelled, access.profile.allows(toolName: tool) else { return false }
+        guard access.needsReview(tool) else { return true }
+        // No hidden approvals, reusable grants or simultaneous dialogs. The
+        // caller holds immutable final arguments; never persist their contents.
+        guard let sid = sessionId, Self.activeSessionId == sid, helperConfig == nil,
+              remoteDeviceId == nil, pendingActionReview == nil, arguments.utf8.count <= 65536 else { return false }
+        let review = ChatActionReview(sessionID: sid, callID: id, tool: tool, arguments: arguments,
+                                      deadline: ProcessInfo.processInfo.systemUptime + 120)
+        let allowed: Bool = await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { reply in
+                reviewReply = reply
+                pendingActionReview = review
+                reviewTimeout = Task { @MainActor [weak self] in
+                    do { try await Task.sleep(nanoseconds: 120_000_000_000) } catch { return }
+                    self?.resolveActionReview(review.id, .deny)
+                }
+            }
+        }, onCancel: { [weak self] in
+            Task { @MainActor in self?.resolveActionReview(review.id, .cancel) }
+        })
+        return allowed && !Task.isCancelled && !userDidCancel && sid == sessionId
+            && Self.activeSessionId == sid && chatAccess == access
+    }
 
     /// Included in `.sessionDidCreate` notification so the parent can correlate.
-    var draftId: String?
+    var draftId: String? {
+        didSet {
+            if oldValue != draftId && sessionId == nil {
+                localDraftAccess = ChatAccessStore().read(ChatAccessStore.newChats)
+            }
+        }
+    }
 
     /// [INV-261108-02] The draft's session creation in flight, if any. Callers
     /// that arrive while it runs (another model-picker tap, a send, a skills

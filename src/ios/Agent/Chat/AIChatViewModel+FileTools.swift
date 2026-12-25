@@ -1197,3 +1197,100 @@ final class MinisSnapshotState: @unchecked Sendable {
         cont.resume(returning: snapshot)
     }
 }
+
+// BEGIN ScopedWorkspace
+/// No general mount resolution or fallback to fakefs. Pin each directory
+/// and refuse links, special files, oversized or binary data. Serialize
+/// read/modify/replace operations without blocking the main actor.
+actor ScopedWorkspace {
+    static let shared = ScopedWorkspace()
+    private let limit = 2 * 1024 * 1024
+    enum Refusal: LocalizedError {
+        case invalid
+        var errorDescription: String? { "Workspace operation refused. Use a regular UTF-8 file (up to 2 MiB) under /var/minis/workspace/, without links. Edits require matching text." }
+    }
+    func perform(base: URL, session: String, tool: String, json: String) throws -> String {
+        try Task.checkCancellation()
+        let fail = Refusal.invalid
+        let prefix = "/var/minis/workspace/"
+        guard UUID(uuidString: session) != nil, !session.utf8.contains(0),
+              let args = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let path = args["path"] as? String, path.hasPrefix(prefix),
+              !path.utf8.contains(0), path.utf8.count <= 2048,
+              ["file_read", "file_write", "file_edit"].contains(tool) else { throw fail }
+        var parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count <= 64, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+              let name = parts.popLast() else { throw fail }
+        let flags = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW
+        var dir = open(base.path, flags)
+        guard dir >= 0 else { throw fail }
+        defer { close(dir) }
+        for (index, part) in ([session, "workspace"] + parts).enumerated() {
+            var child = openat(dir, part, flags)
+            if child < 0, errno == ENOENT, tool == "file_write",
+               index < 2 || args["create_dirs"] as? Bool == true {
+                guard mkdirat(dir, part, 0o700) == 0 else { throw fail }
+                child = openat(dir, part, flags)
+            }
+            guard child >= 0 else { throw fail }
+            close(dir)
+            dir = child
+        }
+        var original = stat()
+        var text = ""
+        let source = openat(dir, name, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
+        if source >= 0 {
+            let handle = FileHandle(fileDescriptor: source, closeOnDealloc: false)
+            defer { close(source) }
+            guard fstat(source, &original) == 0, original.st_nlink == 1,
+                  (original.st_mode & S_IFMT) == S_IFREG, original.st_size <= limit else { throw fail }
+            var bytes = Data()
+            while let chunk = try handle.read(upToCount: 65536), !chunk.isEmpty {
+                guard bytes.count + chunk.count <= limit else { throw fail }
+                bytes.append(chunk)
+            }
+            guard !bytes.contains(0), let decoded = String(data: bytes, encoding: .utf8) else { throw fail }
+            text = decoded
+        } else if errno != ENOENT || tool != "file_write" { throw fail }
+        if tool == "file_read" {
+            let count = max(1, min(80000, args["max_length"] as? Int ?? 15000))
+            let rows = text.split(separator: "\n", omittingEmptySubsequences: false)
+            let n = max(1, args["lines"] as? Int ?? rows.count)
+            let index = max(1, args["offset"] as? Int ?? 1) - 1
+            if args["direction"] as? String == "tail" { return String(rows.suffix(n).joined(separator: "\n").suffix(count)) }
+            return String(rows.dropFirst(index).prefix(n).joined(separator: "\n").prefix(count))
+        }
+        if tool == "file_write" {
+            guard let content = args["content"] as? String else { throw fail }
+            text = (args["append"] as? Bool == true ? text : "") + content
+        } else {
+            guard let old = args["old_string"] as? String, !old.isEmpty,
+                  let new = args["new_string"] as? String,
+                  let match = text.range(of: old, options: .literal) else { throw fail }
+            let all = args["replace_all"] as? Bool == true
+            if !all && text[match.upperBound...].range(of: old, options: .literal) != nil { throw fail }
+            if all {
+                let hits = text.components(separatedBy: old).count - 1
+                guard hits <= 100000, new.utf8.count <= limit, text.utf8.count + hits * (new.utf8.count - old.utf8.count) <= limit else { throw fail }
+                text = text.replacingOccurrences(of: old, with: new, options: .literal)
+            } else { text.replaceSubrange(match, with: new) }
+        }
+        guard text.utf8.count <= limit, !text.utf8.contains(0) else { throw fail }
+        let temp = ".minis-" + UUID().uuidString
+        let dest = openat(dir, temp, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard dest >= 0 else { throw fail }
+        defer { close(dest); unlinkat(dir, temp, 0) }
+        try FileHandle(fileDescriptor: dest, closeOnDealloc: false).write(contentsOf: Data(text.utf8))
+        var current = stat()
+        let result = fstatat(dir, name, &current, AT_SYMLINK_NOFOLLOW)
+        if source >= 0 {
+            guard result == 0, current.st_dev == original.st_dev, current.st_ino == original.st_ino,
+                  current.st_nlink == 1, current.st_size == original.st_size,
+                  fchmod(dest, original.st_mode & 0o777) == 0 else { throw fail }
+        } else if result == 0 || errno != ENOENT { throw fail }
+        try Task.checkCancellation()
+        guard fsync(dest) == 0, renameat(dir, temp, dir, name) == 0 else { throw fail }
+        return "Saved \(text.utf8.count) bytes to \(path)"
+    }
+}
+// END ScopedWorkspace

@@ -1137,25 +1137,7 @@ struct ContentView: View {
                 // screen logic so we don't clobber it with a different session.
                 shareLog.info("[Share] .task: share already handled by onChange — skipping launchScreen logic")
             } else if shareCoordinator.hasPendingShare {
-                // onChange hasn't fired yet (e.g. onOpenURL arrived during await).
-                // Process share here and open a new session for it.
-                shareLog.info("[Share] .task: processing pending share")
                 processPendingShare()
-                shareLog.info("[Share] .task: buffer stored, bufferVersion=\(shareCoordinator.bufferVersion) buffer=\(shareCoordinator.pendingShareBuffer != nil)")
-                // [T-share-routes-to-background-session] Cold launch: nothing is
-                // on screen yet (this branch runs before any launch-screen
-                // navigation), so the "foreground session" the warm path looks
-                // for does not exist and a new session IS the right
-                // destination. It is still stamped onto the buffer, which is
-                // what stops a session restored moments later — e.g. the
-                // Launch-Session default, or a chat resuming an agent loop —
-                // from mounting first and swallowing the share.
-                let target = Self.makeNewSessionId()
-                shareCoordinator.setBufferTarget(target)
-                shareLog.info("[Share] .task: cold launch — opening new session \(target.prefix(16)) for share")
-                var tx = Transaction()
-                tx.disablesAnimations = true
-                withTransaction(tx) { openSession(target) }
             } else if CrashReporter.shared.shouldBypassSessionRestore {
                 // [T-ios-session-crash-loop] The last two launches both died in
                 // the foreground within a minute of each other — the signature
@@ -1427,50 +1409,7 @@ struct ContentView: View {
             fetchAlarmsIfNeeded()
         }
         .onChange(of: shareCoordinator.hasPendingShare) { hasPending in
-            if hasPending {
-                let hadRecord = SharedContainerStore.loadPendingShare() != nil
-                processPendingShare()
-                // [T-share-double-raise] Only navigate when this raise actually
-                // carried content. A duplicate raise finds the record already
-                // consumed; opening a second blank session for it would replace
-                // the one the first pass just populated.
-                //
-                // [T-share-routes-to-background-session] Route to the chat the
-                // user is LOOKING AT, and only open a new session when there
-                // isn't one.
-                //
-                // The bug this fixes was never "a share reached an open chat" —
-                // it was a share reaching a chat the user was NOT looking at.
-                // Device log 2026-08-18 23:55:42: the file landed in session
-                // 87B79110, mid-agent-run in the BACKGROUND, purely because
-                // that view happened to be mounted; nothing checked whether the
-                // share was meant for it.
-                //
-                // So the destination is decided here, explicitly, and stamped
-                // onto the buffer — a foreground chat when there is one, a
-                // fresh session otherwise — and only that destination's view is
-                // allowed to consume it (see injectPendingShareIfNeeded).
-                // `navigationPath.isEmpty ? nil : currentStackSessionId` is the
-                // same "what is actually on screen" test the outgoing-session
-                // tracker at line ~1879 uses.
-                if hadRecord {
-                    // [FIX-261025-04] Two columns too: the chat in the
-                    // detail column (see foregroundShareTarget).
-                    let foreground = foregroundShareTarget
-                    if let foreground {
-                        // Already on screen — stamp it and navigate nowhere.
-                        shareCoordinator.setBufferTarget(foreground)
-                        shareLog.info("[Share] onChange: routing share into the foreground session \(foreground.prefix(16)) (no navigation needed)")
-                    } else {
-                        let target = Self.makeNewSessionId()
-                        shareCoordinator.setBufferTarget(target)
-                        shareLog.info("[Share] onChange: no session on screen — opening new session \(target.prefix(16)) for share")
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { openSession(target) }
-                    }
-                }
-            }
+            if hasPending && scenePhase == .active { processPendingShare() }
         }
         .onChange(of: deepLink.showEnvironmentVariables) { show in
             if show {
@@ -1538,6 +1477,14 @@ struct ContentView: View {
                     // runloop turn with a full frame budget, never inside the
                     // foreground-transition tick.
                     flushPendingBackgroundNavigation()
+                    // A provider may have saved without successfully opening
+                    // the URL. Also wake a failed claim in an already mounted chat.
+                    shareCoordinator.retryBufferedShareIfNeeded()
+                    if shareCoordinator.hasPendingShare {
+                        processPendingShare()
+                    } else {
+                        shareCoordinator.checkForPendingShare()
+                    }
                     fetchAlarmsIfNeeded()
                     if #available(iOS 17.0, *) {
                         SyncCore.shared.isAppInBackground = false

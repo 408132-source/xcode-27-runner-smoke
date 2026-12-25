@@ -101,6 +101,11 @@ struct SettingsSheet: View {
                 }
 
                 Section("Agent Runtime") {
+                    NavigationLink {
+                        ChatAccessEditor(vm: nil)
+                    } label: {
+                        Label("新对话 · 人格与权限", systemImage: "person.badge.shield.checkmark")
+                    }
                     // [T-tools-granular-switches] First row: per-tool switches.
                     NavigationLink {
                         ToolsSettingsView()

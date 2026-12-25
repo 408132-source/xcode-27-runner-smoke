@@ -313,7 +313,11 @@ extension ChatStore {
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_text(stmt, 1, (id as NSString).utf8String, -1, nil)
-            sqlite3_step(stmt)
+            if sqlite3_step(stmt) == SQLITE_DONE {
+                // Drop private persona immediately. A late helper can no
+                // longer inherit full access from a missing parent record.
+                ChatAccessStore().save(.closed, to: ChatAccessStore.chat(id))
+            }
         }
         sqlite3_finalize(stmt)
         // Clean up per-session etag cache

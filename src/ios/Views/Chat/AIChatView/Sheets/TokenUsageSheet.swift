@@ -102,6 +102,7 @@ struct LiveRunDashboard: View {
     @ObservedObject var vm: AIChatViewModel
     @Binding var showTokenUsage: Bool
     @State private var aojitReport: String?
+    @State private var showAccess = false
 
     private var runtimeStatus: AOJITRuntimeStatus? {
         aojitReport.map(AOJITRuntimeStatus.init(report:))
@@ -109,19 +110,51 @@ struct LiveRunDashboard: View {
 
     var body: some View {
         let snapshot = vm.liveRunSnapshot
+        HStack(spacing: 5) {
+            usageButton(snapshot)
+            if vm.helperConfig == nil && vm.remoteDeviceId == nil {
+                Button { showAccess = true } label: {
+                    Image(systemName: vm.sessionPermissionProfile.mode == .inherit ? "person.crop.circle" : "lock.shield.fill")
+                        .font(.title3).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain).accessibilityLabel("当前对话人格与权限")
+            }
+        }
+        .sheet(isPresented: $showAccess) {
+            NavigationStack { ChatAccessEditor(vm: vm) }
+        }
+        .sheet(item: Binding(get: { vm.pendingActionReview }, set: { value in
+            if value == nil, let pending = vm.pendingActionReview { vm.resolveActionReview(pending.id, .cancel) }
+        })) { review in
+            ChatActionReviewSheet(vm: vm, review: review)
+        }
+    }
+
+    private func usageButton(_ snapshot: LiveRunSnapshot) -> some View {
         Button { showTokenUsage = true } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Circle().fill(phaseColor(snapshot.phase)).frame(width: 6, height: 6)
                     Text(snapshot.phase.label).font(.caption.weight(.semibold))
-                    if let model = snapshot.modelName {
+                    if vm.isProcessing, let started = vm.liveRunStartedAt {
+                        Text(started, style: .timer).font(.caption.monospacedDigit()).fixedSize()
+                        if vm.liveTools.total > 0 {
+                            Text(vm.liveTools.summary).font(.caption2.monospacedDigit())
+                        }
+                    } else if let model = snapshot.modelName {
                         Text(model).font(.caption2).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle).frame(maxWidth: 130, alignment: .leading)
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: "chart.bar.xaxis").font(.caption2).foregroundStyle(.secondary)
+                    Text(snapshot.speedSummary).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 8) {
+                .lineLimit(1).minimumScaleFactor(0.75)
+                HStack(spacing: 6) {
+                    if let usage = snapshot.context {
+                        ProgressView(value: min(1, max(0, usage.fraction)))
+                            .progressViewStyle(.linear).frame(maxWidth: 58)
+                            .tint(usage.tier == .critical ? Color.red : usage.tier == .warning ? Color.orange : Color.accentColor)
+                    }
                     Text("Context \(snapshot.contextSummary)")
                     Spacer(minLength: 4)
                     Text(snapshot.tokenSummary)

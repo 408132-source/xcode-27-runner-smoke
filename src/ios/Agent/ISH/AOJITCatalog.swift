@@ -480,6 +480,15 @@ struct AOJITRuntimeStatus {
     var aotInstalls: Int?
     var movedAOTInstalls: Int?
 
+    /// Only an accepted runtime image can benefit from a package change.
+    /// A matching file in the rootfs is not evidence of a linked image.
+    func canUse(_ image: AOJITImage) -> Bool {
+        (mode == .aotOnly || mode == .jit) && aotEnabled == true
+            && accepted.contains(image.recordedPath) && !rejected.contains(image.recordedPath)
+    }
+
+    var usableImages: [AOJITImage] { AOJITImage.catalog.filter { canUse($0) } }
+
     /// Totals over every module file the image serves: the recorded file and
     /// any other version in its family (reported under its own real path).
     func coverage(for image: AOJITImage) -> Coverage? {
@@ -489,30 +498,39 @@ struct AOJITRuntimeStatus {
     }
 
     init(report: String) {
+        var sawMode = false
         for raw in report.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             let lower = line.lowercased()
-            if lower.contains("dynamic-codesigning entitlement") {
-                runtimeJITState = .dynamicCodesigning
-            } else if lower.contains("debugger attached") || lower.contains("prepared by the debugger") {
-                runtimeJITState = .debuggerAttached
-            } else if lower.contains("jit enabler did not prepare") || lower.contains("writable view of the prepared region") {
-                runtimeJITState = .externalEnablerRequired
-            } else if lower.contains("no dynamic-codesigning") || lower.contains("missing entitlement") {
+            // Diagnostics are hints, never evidence that JIT is active.
+            if lower.contains("no dynamic-codesigning") || lower.contains("missing entitlement") {
                 runtimeJITState = .missingEntitlement
+            } else if lower.contains("jit enabler did not prepare") {
+                runtimeJITState = .externalEnablerRequired
             } else if lower.contains("code region could not") || lower.contains("no executable code region") {
                 runtimeJITState = .codeRegionUnavailable
-            } else if lower.contains("not requested by the app") || lower.contains("ish_jit_emit") {
+            } else if lower == "ish_jit_emit=false" || lower == "ish_jit_emit=0" {
                 runtimeJITState = .buildNotEmitting
+            } else if lower == "dynamic-codesigning entitlement" {
+                runtimeJITState = .dynamicCodesigning
+            } else if lower == "debugger attached" || lower == "prepared by the debugger" {
+                runtimeJITState = .debuggerAttached
             }
             if let r = line.range(of: "(abi ") {
                 abi = String(line[r.upperBound...].prefix { $0 != ")" })
             }
             if line.hasPrefix("mode:") {
                 let value = line.dropFirst("mode:".count).trimmingCharacters(in: .whitespaces).lowercased()
-                if value == "jit" || value.hasPrefix("jit ") { mode = .jit }
-                else if value == "aot images only" || value.hasPrefix("aot images only ") { mode = .aotOnly }
-                else if value == "off" || value.hasPrefix("off ") { mode = .off }
+                // Match the pinned kernel's complete labels. Unknown or multiple
+                // declarations never establish that native emission is active.
+                if sawMode { mode = .unknown; continue }
+                sawMode = true
+                switch value {
+                case "jit", "jit, position-independent": mode = .jit
+                case "aot images only", "aot images only (no executable memory)": mode = .aotOnly
+                case "off", "off (gadgets only)": mode = .off
+                default: mode = .unknown
+                }
             }
             if line.hasPrefix("AOT:"), let value = line.split(separator: ":", maxSplits: 1).last {
                 switch value.trimmingCharacters(in: .whitespaces).split(separator: " ").first?.lowercased() {

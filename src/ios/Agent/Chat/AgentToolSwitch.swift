@@ -128,7 +128,7 @@ enum DirectSearchSettings {
         }
         guard let entry = candidate, !entry.isHidden,
               let instance = store.instance(for: entry.providerInstanceId), instance.isEnabled,
-              instance.providerType == .openAI || instance.providerType == .openAIResponses,
+              instance.providerType == .openAIResponses,
               instance.credentialType == .apiKey, !instance.azureMode, !instance.isOpenCodeChannel,
               DirectSearchPolicy.supports(model: entry.model.id, base: instance.effectiveCustomBaseURL,
                                           appendV1: instance.appendV1Suffix),

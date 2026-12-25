@@ -63,7 +63,7 @@ class ShareViewController: UIViewController {
     private func processWithLimit(_ vm: ShareViewModel, _ items: [NSExtensionItem]) async -> Bool {
         await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             var resumed = false   // main actor only
-            Task { @MainActor in
+            let processing = Task { @MainActor in
                 await vm.processExtensionItems(items)
                 guard !resumed else { return }
                 resumed = true
@@ -73,6 +73,8 @@ class ShareViewController: UIViewController {
                 try? await Task.sleep(nanoseconds: UInt64(Self.processingLimit * 1_000_000_000))
                 guard !resumed else { return }
                 resumed = true
+                processing.cancel()
+                vm.finalizeItems() // seal before any late provider callback can run
                 continuation.resume(returning: true)
             }
         }

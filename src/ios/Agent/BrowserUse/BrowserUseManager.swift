@@ -142,18 +142,24 @@ final class BrowserUseManager: NSObject, ObservableObject {
     /// GitHub page compatibility layer for Minis' WKWebView. This deliberately
     /// stays in page-world JS: it does not load jailbreak tweak code, touch
     /// cookies, or choose an account for the user.
-    private static func githubCompatibilityScript() -> WKUserScript {
+    nonisolated static let githubCompatibilityKey = "browser.githubCompatibility.v1"
+    nonisolated static func installGitHubCompatibility(on controller: WKUserContentController) {
+        guard UserDefaults.standard.object(forKey: githubCompatibilityKey) as? Bool ?? true else { return }
+        controller.addUserScript(githubCompatibilityScript())
+    }
+
+    nonisolated private static func githubCompatibilityScript() -> WKUserScript {
         let js = #"""
         (function() {
             'use strict';
-            if (!/^(github\.com|www\.github\.com)$/i.test(location.hostname)) return;
+            if (location.protocol !== 'https:' || !/^(github\.com|www\.github\.com)$/i.test(location.hostname)) return;
             var marker = 'data-minis-github-compat';
-            var installed = false;
-            var lastPath = location.href;
+            // Document-start may precede <html>. Observe the document, not a
+            // null root. A React remount at an unchanged URL can remove CSS.
+            var queued = false;
             function apply() {
-                if (installed && lastPath === location.href) return;
-                lastPath = location.href;
-                installed = true;
+                queued = false;
+                if (!document.documentElement) return;
                 var styleId = 'minis-github-compat-style';
                 if (!document.getElementById(styleId)) {
                     var style = document.createElement('style');
@@ -161,9 +167,13 @@ final class BrowserUseManager: NSObject, ObservableObject {
                     style.textContent = '[data-testid="avatar-button"],[data-testid="header-global-bar"] button[aria-label*="account" i],[data-testid="header-global-bar"] button[aria-label*="avatar" i]{pointer-events:auto!important;touch-action:manipulation!important;}';
                     (document.head || document.documentElement).appendChild(style);
                 }
-                document.documentElement.setAttribute(marker, '1');
+                if (document.documentElement.getAttribute(marker) !== '1') document.documentElement.setAttribute(marker, '1');
             }
-            function routeChanged() { window.setTimeout(apply, 0); }
+            function routeChanged() {
+                if (queued) return;
+                queued = true;
+                window.setTimeout(apply, 0);
+            }
             var push = history.pushState, replace = history.replaceState;
             if (!history.__minisGitHubCompat) {
                 history.__minisGitHubCompat = true;
@@ -176,9 +186,12 @@ final class BrowserUseManager: NSObject, ObservableObject {
                     // Do not prevent the native GitHub handler. Re-apply after
                     // React replaces the menu so account switching stays a
                     // normal user click rather than a synthetic login action.
-                    window.setTimeout(apply, 0);
+                    routeChanged();
                 }, true);
-                new MutationObserver(function() { apply(); }).observe(document.documentElement, {subtree:true, childList:true});
+                new MutationObserver(function() {
+                    if (!document.getElementById('minis-github-compat-style')) routeChanged();
+                }).observe(document, {subtree:true, childList:true});
+                document.addEventListener('DOMContentLoaded', routeChanged, {once:true});
             }
             apply();
         })();
@@ -257,7 +270,7 @@ final class BrowserUseManager: NSObject, ObservableObject {
         config.userContentController.addUserScript(printBridgeScript())
         // GitHub-only WebKit compatibility. The script is inert on every other
         // origin and never touches cookies, credentials or account selection.
-        config.userContentController.addUserScript(githubCompatibilityScript())
+        installGitHubCompatibility(on: config.userContentController)
 
         #if os(iOS)
         // [FIX-261108-06] Agent tabs only (previews build their own config):

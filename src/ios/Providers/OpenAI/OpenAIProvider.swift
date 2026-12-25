@@ -1603,6 +1603,8 @@ final class OpenAIProvider: LLMProvider {
             "model": model.id,
             "input": query,
             "tools": [["type": "web_search"]],
+            "tool_choice": "required",
+            "store": false,
         ], options: [.sortedKeys])
 
         let configuration = URLSessionConfiguration.default
@@ -1622,27 +1624,37 @@ final class OpenAIProvider: LLMProvider {
             let body = String(data: data, encoding: .utf8) ?? ""
             throw mapHTTPError(statusCode: statusCode, body: body, response: response)
         }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let output = json["output"] as? [[String: Any]] else {
-            throw LLMError.providerError(message: "Web search unavailable: the official response had no output.")
+        return try Self.parseSearchResponse(data)
+    }
+
+    static func parseSearchResponse(_ data: Data) throws -> DirectWebSearchResult {
+        guard data.count <= 4 * 1024 * 1024,
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["status"] as? String == "completed",
+              let output = json["output"] as? [[String: Any]],
+              output.contains(where: { $0["type"] as? String == "web_search_call" && $0["status"] as? String == "completed" }) else {
+            throw LLMError.providerError(message: "Web search unavailable: no completed search call.")
         }
 
         var text = ""
         var citations: [DirectWebSearchCitation] = []
         var seenURLs = Set<String>()
-        for item in output {
+        for item in output where item["type"] as? String == "message" && item["role"] as? String == "assistant" {
             guard let content = item["content"] as? [[String: Any]] else { continue }
-            for block in content {
+            for block in content where block["type"] as? String == "output_text" {
                 if let blockText = block["text"] as? String { text += blockText }
                 guard let annotations = block["annotations"] as? [[String: Any]] else { continue }
                 for annotation in annotations where (annotation["type"] as? String) == "url_citation" {
                     guard let rawURL = annotation["url"] as? String,
-                          let url = URL(string: rawURL),
+                          !rawURL.contains(where: { $0.isWhitespace || "()<>\\".contains($0) }),
+                          let url = URL(string: rawURL), url.user == nil, url.password == nil,
                           url.scheme?.lowercased() == "https",
                           let host = url.host, !host.isEmpty,
                           seenURLs.insert(url.absoluteString).inserted else { continue }
-                    let title = (annotation["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .flatMap { $0.isEmpty ? nil : $0 } ?? host
+                    let cleaned = (annotation["title"] as? String ?? "")
+                        .filter { !$0.isNewline && !"[]\\".contains($0) }
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let title = cleaned.isEmpty ? host : String(cleaned.prefix(200))
                     citations.append(DirectWebSearchCitation(title: title, url: url))
                 }
             }

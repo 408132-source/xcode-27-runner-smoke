@@ -711,20 +711,16 @@ struct ProviderInstanceDetailView: View {
     private func customUserAgentSection(_ instance: ProviderInstance) -> some View {
         Section {
             Picker(selection: Binding(
-                get: {
-                    let raw = instance.customUserAgent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    return raw.isEmpty ? ProviderUserAgentMode.minisDefault : .custom
-                },
+                get: { instance.effectiveCustomUserAgent == nil ? ProviderUserAgentMode.minisDefault : .custom },
                 set: { mode in
-                    var updated = instance
+                    guard var updated = store.instance(for: instance.id), updated.supportsCustomUserAgent else { return }
                     switch mode {
                     case .minisDefault:
                         updated.customUserAgent = nil
                     case .custom:
-                        // Seed a non-empty editable value so the selector does
-                        // not immediately collapse back to Minis default.
-                        updated.customUserAgent = instance.effectiveCustomUserAgent ?? MinisUserAgent.default
+                        updated.customUserAgent = updated.effectiveCustomUserAgent ?? MinisUserAgent.default
                     }
+                    editingCustomUserAgent = updated.customUserAgent ?? ""
                     store.updateInstance(updated)
                 }
             )) {
@@ -823,11 +819,17 @@ struct ProviderInstanceDetailView: View {
     }
 
     private func saveCustomUserAgent(_ instance: ProviderInstance) {
-        let current = instance.customUserAgent ?? ""
-        let trimmed = editingCustomUserAgent.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != current else { return }
-        var updated = instance
-        updated.customUserAgent = trimmed.isEmpty ? nil : trimmed
+        // A disappearing field may belong to a previous mode or a provider
+        // whose configuration changed while editing. Never restore that snapshot.
+        guard var updated = store.instance(for: instance.id),
+              updated.effectiveCustomUserAgent != nil,
+              updated.customUserAgent == instance.customUserAgent,
+              updated.effectiveCustomBaseURL == instance.effectiveCustomBaseURL,
+              updated.providerType == instance.providerType else { return }
+        let value = ProviderInstance.normalizedUserAgent(editingCustomUserAgent)
+        guard value != nil || editingCustomUserAgent.allSatisfy({ $0 == " " }),
+              value != updated.customUserAgent else { return }
+        updated.customUserAgent = value
         store.updateInstance(updated)
     }
 

@@ -2343,16 +2343,19 @@ extension AIChatViewModel {
             // [T-user-ask] Recovery snapshot for a user_ask in this batch.
             currentBatchAssistantRaw = deferredAssistantRaw
             currentBatchToolUseIds = toolEntries.map(\.id)
+            let liveRunID = enqueueLiveTools(toolEntries.count)
+            let batchLimit = chatAccess.reviewActions ? 1 : Self.maxConcurrentTools
             var outcomesByIndex: [Int: ToolExecOutcome] = [:]
             await withTaskGroup(of: (Int, ToolExecOutcome).self) { group in
                 var added = 0
                 var harvested = 0
                 for (idx, tu) in toolEntries.enumerated() {
                     // Rate-limit: hold here until we're below the in-flight cap.
-                    while added - harvested >= Self.maxConcurrentTools {
+                    while added - harvested >= batchLimit {
                         if let pair = await group.next() {
                             outcomesByIndex[pair.0] = pair.1
                             harvested += 1
+                            receivedLiveToolResult(for: liveRunID)
                         } else {
                             break
                         }
@@ -2375,6 +2378,7 @@ extension AIChatViewModel {
                               let pair = await group.next() {
                             outcomesByIndex[pair.0] = pair.1
                             harvested += 1
+                            receivedLiveToolResult(for: liveRunID)
                         }
                         logger.info("[BatchOrder] \(tu.name) [\(idx)] waited \(String(format: "%.2f", Date().timeIntervalSince(waitStart)))s for writer(s) \(earlierWriters) in the same batch")
                     }
@@ -2400,6 +2404,7 @@ extension AIChatViewModel {
                 for await pair in group {
                     outcomesByIndex[pair.0] = pair.1
                     harvested += 1
+                    receivedLiveToolResult(for: liveRunID)
                 }
             }
 

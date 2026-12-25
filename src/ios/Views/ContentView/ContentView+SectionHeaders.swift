@@ -484,9 +484,7 @@ extension ContentView {
         }
         let draftId = Self.makeNewSessionId()
         shareCoordinator.storeBuffer(PendingShare(items: fileNames.map { .init(kind: .attachment, value: $0) },
-                                                  timestamp: Date()))
-        // After storeBuffer: setBufferTarget only names an existing buffer.
-        shareCoordinator.setBufferTarget(draftId)
+                                                  timestamp: Date())) { draftId }
         newChatInFolder(folderId, draftId: draftId)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let name = folders.first(where: { $0.id == folderId })?.name ?? ""

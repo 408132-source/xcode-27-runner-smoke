@@ -29,10 +29,17 @@ struct BrowserManagementView: View {
             .sorted { $0.domain < $1.domain }
     }
 
+    @AppStorage(BrowserUseManager.githubCompatibilityKey) private var githubCompatibility = true
+
     var body: some View {
         List {
             userAgentSection
             viewportSection
+            Section {
+                Toggle("GitHub 兼容模式", isOn: $githubCompatibility)
+            } footer: {
+                Text("仅作用于 GitHub 的 HTTPS 页面，改善头像菜单触控和页面切换。更改后请在新标签页或新预览中打开。不会代替你切换账号。")
+            }
             cookiesSection
             domainListSection
         }

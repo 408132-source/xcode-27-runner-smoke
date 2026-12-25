@@ -41,6 +41,7 @@ extension AIChatViewModel {
         // is preserved inside SystemPromptBuilder.identityTemplate so we
         // don't regress model behavior that depended on it.
         return (helperConfig != nil ? helperIdentitySection : SystemPromptBuilder.identitySection())
+            + chatAccess.prompt
             + "You should proactively use shell commands to accomplish the user's tasks — installing packages (apk add), "
             + "writing and running scripts, managing files, networking, and any other operations a Linux terminal can perform.\n\n"
             + "Available tools:\n"

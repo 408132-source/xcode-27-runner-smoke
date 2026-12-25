@@ -55,26 +55,19 @@ extension AIChatView {
     }
 
     func injectPendingShareIfNeeded() {
-        // [T-share-routes-to-background-session] Only the session the share was
-        // ROUTED TO may consume it. Both entry points (onAppear and the
-        // bufferVersion observer) funnel through here, so the check sits at the
-        // single place that actually takes the buffer.
-        //
-        // Previously any mounted chat consumed the buffer on a version bump.
-        // Device log 2026-08-18 23:55:42: a share arriving while the user was
-        // looking at session 87B79110 — a conversation running an agent loop in
-        // the BACKGROUND — was injected straight into its composer, because
-        // that view simply happened to be on screen. ContentView now stamps the
-        // destination on the buffer before navigating; a nil stamp (cold
-        // launch, where the launch flow owns the choice) still passes.
-        guard shareCoordinator.bufferTargets(sessionId, draftId: draftId) else {
-            minisLogger.info("[Share] injectPendingShareIfNeeded — buffer is addressed to another session (mine: sessionId=\(sessionId ?? "nil") draftId=\(draftId ?? "nil")); leaving it")
-            return
+        guard remoteDeviceId == nil else { return }
+        let localSession = sessionId ?? vm.sessionId
+        let count = shareCoordinator.pendingCount(sessionId: localSession, draftId: draftId)
+        // Multiple independent deliveries may survive a restart. Failed ones
+        // go to the tail; do not retry them in a loop or block a later batch.
+        for _ in 0..<count {
+            guard let claim = shareCoordinator.beginBufferConsumption(sessionId: localSession, draftId: draftId) else { return }
+            injectShare(claim)
         }
-        guard let pending = shareCoordinator.beginBufferConsumption(sessionId: sessionId, draftId: draftId) else {
-            minisLogger.info("[Share] injectPendingShareIfNeeded — no buffer or expired")
-            return
-        }
+    }
+
+    private func injectShare(_ claim: ShareCoordinator.Claim) {
+        let pending = claim.share
         let inputBefore = vm.inputText
         let attachmentCountBefore = vm.attachments.count
         let previousProviderImport = pendingProviderImport
@@ -84,7 +77,7 @@ extension AIChatView {
         for (i, item) in pending.items.enumerated() {
             switch item.kind {
             case .inlineText:
-                minisLogger.info("[Share] item[\(i)] inlineText: \(String(item.value.prefix(100)))")
+                minisLogger.info("[Share] item[\(i)] inlineText")
                 // [T-share-one-link] The same text already sitting in the
                 // composer as a line of its own is not added a second time.
                 guard ShareItemRules.shouldInject(item.value, into: vm.inputText) else {
@@ -100,15 +93,7 @@ extension AIChatView {
                     vm.inputText += text
                 }
             case .attachment:
-                guard let dir = SharedContainerStore.sharedFileDirectory else {
-                    minisLogger.error("[Share] item[\(i)] sharedFileDirectory is nil!")
-                    shareAccepted = false
-                    continue
-                }
-                let fileURL = dir.appendingPathComponent(item.value)
-                let exists = FileManager.default.fileExists(atPath: fileURL.path)
-                minisLogger.info("[Share] item[\(i)] attachment: \(item.value) exists=\(exists) path=\(fileURL.path)")
-                guard exists else {
+                guard let fileURL = SharedContainerStore.attachmentURL(named: item.value) else {
                     shareAccepted = false
                     continue
                 }
@@ -126,6 +111,7 @@ extension AIChatView {
                         try FileManager.default.copyItem(at: fileURL, to: tempURL)
                         pendingProviderImport = PendingProviderImport(json: json, fileURL: tempURL)
                     } catch {
+                        try? FileManager.default.removeItem(at: tempURL)
                         shareAccepted = false
                         minisLogger.error("[Share] provider export temp copy failed: \(error.localizedDescription)")
                     }
@@ -144,7 +130,7 @@ extension AIChatView {
             }
         }
 
-        if !shareAccepted {
+        guard shareCoordinator.finishBufferConsumption(claim, succeeded: shareAccepted) else {
             // Roll back only changes made by this claim. The buffer and its
             // shared files stay available for a later foreground retry.
             vm.inputText = inputBefore
@@ -158,15 +144,12 @@ extension AIChatView {
                 try? FileManager.default.removeItem(at: current.fileURL)
                 pendingProviderImport = nil
             }
-            shareCoordinator.finishBufferConsumption(succeeded: false)
+            ShareFeedbackToast.show(AppLocalized("Could not add shared content. Reopen this chat to retry."))
             minisLogger.error("[Share] Injection failed; buffer retained for retry")
             return
         }
 
-        shareCoordinator.finishBufferConsumption(succeeded: true)
-        SharedContainerStore.removeSharedFiles(for: pending.items)
-
-        minisLogger.info("[Share] Injection complete. inputText='\(String(self.vm.inputText.prefix(100)))' attachments=\(self.vm.attachments.count)")
+        minisLogger.info("[Share] Injection complete. attachments=\(self.vm.attachments.count)")
 
         hasInjectedShareContent = true
 

@@ -320,9 +320,7 @@ do {
     ttl.now = t0.addingTimeInterval(301)
     check("an expired buffer is dropped with a toast", ttl.consumeBuffer() == nil && ttl.toasts.count == 1)
 
-    // The check is disk-only: nothing about an intent extra is consulted.
-    knownGap("every foreground return (scenePhase .active) re-checks the disk record, not only onAppear / minis://share (spec: check on every return to the foreground)",
-             false)
+    // The real .active and known-delivery checks live in the wiring guards below.
 }
 
 // MARK: - [2] Move-to targets the chosen session
@@ -432,16 +430,30 @@ let deep = source("Shared/DeepLinkRouter.swift")
 if [coord, app, cv, chat, life, deep].contains(where: { $0.isEmpty }) {
     print("  ⏭  a source is not readable"); failures += 1
 } else {
-    check("checkForPendingShare reads the disk record unconditionally",
-          coord.contains("func checkForPendingShare() {") && coord.contains("if let pending = SharedContainerStore.loadPendingShare() {"))
-    check("…with the 300 s staleness cut", coord.contains("if age < 300 {"))
+    let store = source("Shared/SharedContainerStore.swift")
+    check("checkForPendingShare reads pending and outstanding deliveries unconditionally",
+          coord.contains("func checkForPendingShare() {") && coord.contains("guard let inbox = SharedContainerStore.inbox()")
+          && coord.contains("inbox.pending != nil || inbox.deliveries.contains(where: { !known.contains($0.id) })"))
+    check("300 s cut applies to both pending and addressed deliveries",
+          store.contains("static let lifetime: TimeInterval = 300")
+          && store.contains("now.timeIntervalSince(share.timestamp) < lifetime")
+          && store.contains("inbox.deliveries.removeAll { now.timeIntervalSince($0.share.timestamp) >= lifetime }"))
     check("the root view calls it on appear with no argument", app.contains("shareCoordinator.checkForPendingShare()"))
     check("minis://share funnels through raisePendingShare", deep.contains("case \"share\":") && deep.contains("shareCoordinator.raisePendingShare()"))
     check("raisePendingShare coalesces", coord.contains("guard !hasPendingShare, !raiseInFlight else {"))
-    check("processPendingShare treats a consumed record + staged buffer as a duplicate raise",
-          cv.contains("record already consumed, buffer staged (duplicate raise) — no-op"))
-    check("…and clears the record before buffering",
-          cv.contains("SharedContainerStore.clearPendingShare()\n        shareCoordinator.hasPendingShare = false\n        shareCoordinator.storeBuffer(pending)"))
+    check("a duplicate raise cannot stage a second copy or open another draft",
+          cv.contains("guard let target = shareCoordinator.stagePendingShares(for: foreground ?? Self.makeNewSessionId()) else {")
+          && coord.contains("for record in inbox.deliveries where known.insert(record.id).inserted")
+          && coord.contains("guard let route = added.last?.targetSessionId else { return nil }"))
+    check("routing journals the target; only the matching successful claim acknowledges it",
+          !cv.contains("SharedContainerStore.clearPendingShare(")
+          && coord.contains("SharedContainerStore.inbox(routingTo: target)")
+          && coord.contains("targetSessionId: record.target, delivery: record")
+          && store.contains("inbox.deliveries.append(Delivery(id: UUID(), target: target, share: payload))")
+          && store.contains("inbox.deliveries.firstIndex(of: delivery)")
+          && coord.contains("guard active?.id == claim.id else { return false }")
+          && coord.contains("if SharedContainerStore.acknowledge(delivery) { return true }")
+          && chat.contains("guard shareCoordinator.finishBufferConsumption(claim, succeeded: shareAccepted) else {"))
     check("bufferTargets accepts unstamped, else session or draft id",
           coord.contains("guard let target = pendingShareBuffer?.targetSessionId else { return true }")
           && coord.contains("return target == sessionId || target == draftId"))
@@ -454,8 +466,8 @@ if [coord, app, cv, chat, life, deep].contains(where: { $0.isEmpty }) {
           && chat.contains("ViewModelCache.discardPendingTransfer(reason: \"target \\(transfer.targetId) appeared too late\")"))
     check("the Move-to sheet stamps the target on the stash", chat.contains("targetId: targetId,\n                    inputText: movedText,"))
     check("the stranded-restore checks target AND createdAt", chat.contains("stranded.targetId == targetId,\n                          stranded.createdAt == stash.createdAt"))
-    check("the .active handler does not re-check the disk record (documents the KNOWN GAP above)",
-          !app.components(separatedBy: "case .active:").dropFirst().joined().prefix(4000).contains("checkForPendingShare"))
+    check("scene activation retries failures and checks the disk unless a raise is already pending",
+          cv.contains("shareCoordinator.retryBufferedShareIfNeeded()\n                    if shareCoordinator.hasPendingShare {\n                        processPendingShare()\n                    } else {\n                        shareCoordinator.checkForPendingShare()"))
 }
 
 print("\n\(failures == 0 ? "✅ ALL PASSED" : "❌ \(failures) FAILURE(S)")")

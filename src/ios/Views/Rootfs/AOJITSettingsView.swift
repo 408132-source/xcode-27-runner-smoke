@@ -24,7 +24,7 @@ final class AOJITSettingsModel: ObservableObject {
     func setEnabled(_ on: Bool) {
         ISHKernel.setAOJITEnabled(on)
         enabled = on
-        if on { refresh() }
+        refresh()
     }
 
     func setRuntimeJITEnabled(_ on: Bool) {
@@ -32,24 +32,39 @@ final class AOJITSettingsModel: ObservableObject {
         runtimeJITEnabled = on
     }
 
+    private var refreshID = UUID()
+
     func refresh() {
-        for image in AOJITImage.catalog { states[image.id] = .checking }
+        let request = UUID()
+        refreshID = request
+        states = [:]
+        runtime = AOJITRuntimeStatus(report: "")
+        guard ISHKernel.shared.isBooted else { return }
+        let inspect = enabled
         Task.detached(priority: .userInitiated) {
-            let result = Dictionary(uniqueKeysWithValues: AOJITImage.catalog.map { ($0.id, AOJITModuleProbe.state(for: $0)) })
-            let report = ISHKernel.aojitStatusReport()
+            let current = AOJITRuntimeStatus(report: ISHKernel.aojitStatusReport())
+            let images = inspect ? current.usableImages : []
+            let result = Dictionary(uniqueKeysWithValues: images.map { ($0.id, AOJITModuleProbe.state(for: $0)) })
             await MainActor.run {
+                guard self.refreshID == request, ISHKernel.shared.isBooted else { return }
                 self.states = result
-                self.runtime = AOJITRuntimeStatus(report: report)
+                self.runtime = current
             }
         }
+    }
+
+    private func mayChangePackage(_ image: AOJITImage) -> Bool {
+        guard enabled, ISHKernel.shared.isBooted, ISHKernel.isAOJITEnabled(), runtime.canUse(image) else { return false }
+        return AOJITRuntimeStatus(report: ISHKernel.aojitStatusReport()).canUse(image)
     }
 
     /// Install the build the image was recorded from with apk, then re-check.
     /// Only called from the confirmation dialog (AOJITSettingsSection).
     func fix(_ image: AOJITImage) {
         guard let spec = image.apkSpec, fixing == nil else { return }
-        guard ISHKernel.shared.isBooted else {
-            fixError = AppLocalized("The Shell Container is not running yet. Open the terminal once, then try again.")
+        guard mayChangePackage(image) else {
+            fixError = AppLocalized("The Shell has not confirmed this AOT image. No package was changed.")
+            refresh()
             return
         }
         fixing = image.id
@@ -74,8 +89,9 @@ final class AOJITSettingsModel: ObservableObject {
     /// AOJITRestore/restore.sh; see its header for the safety steps.
     func restore(_ image: AOJITImage) {
         guard !image.restorePackages.isEmpty, fixing == nil else { return }
-        guard ISHKernel.shared.isBooted else {
-            fixError = AppLocalized("The Shell Container is not running yet. Open the terminal once, then try again.")
+        guard mayChangePackage(image) else {
+            fixError = AppLocalized("The Shell has not confirmed this AOT image. No package was changed.")
+            refresh()
             return
         }
         guard let bundled = Bundle.main.url(forResource: "AOJITRestore", withExtension: nil) else {
@@ -106,7 +122,7 @@ final class AOJITSettingsModel: ObservableObject {
             await MainActor.run {
                 self.fixing = nil
                 switch code {
-                case 0: self.fixNotice = AppLocalized("Restored \(target). Commands started from now on use AOJIT.")
+                case 0: self.fixNotice = AppLocalized("Restored \(target). Rechecking the installed build.")
                 case 1: self.fixNotice = AppLocalized("\(target) is already installed.")
                 case 11: self.fixError = AppLocalized("Nothing was changed: the installed build could not be downloaded as a rollback (offline, or the repository has another build). Try again online.")
                 case 12: self.fixError = AppLocalized("Nothing was changed: the dry run would also change other packages.\n\(tail)")
@@ -128,15 +144,14 @@ struct AOJITSettingsSection: View {
     /// The core module whose restore is waiting for the user to confirm it.
     @State private var pendingRestore: AOJITImage?
 
-    private var runtimeJITStatusText: String {
-        switch model.runtime.runtimeJITState {
-        case .dynamicCodesigning: return "JIT active: dynamic-codesigning entitlement"
-        case .debuggerAttached: return "JIT active: debugger prepared the code region"
-        case .externalEnablerRequired: return "JIT unavailable: an external JIT enabler must prepare the code region"
-        case .missingEntitlement: return "JIT unavailable: development/debug entitlement is missing"
-        case .codeRegionUnavailable: return "JIT unavailable: executable code region could not be prepared"
-        case .buildNotEmitting: return "JIT unavailable: this build is AOT-only"
-        case .unknown: return "JIT state unavailable until the Shell reports its runtime mode"
+    private var runtimeJITStatusText: LocalizedStringKey {
+        // Only jit_describe's mode field establishes execution. Debugger and
+        // entitlement messages alone are not proof of a running compiler.
+        switch model.runtime.mode {
+        case .jit: return "JIT active · reported by the Shell"
+        case .aotOnly: return "AOT images only · no runtime JIT"
+        case .off: return "Runtime off · gadgets only"
+        case .unknown: return "Waiting for a valid Shell runtime report"
         }
     }
 
@@ -153,14 +168,29 @@ struct AOJITSettingsSection: View {
             Text(runtimeJITStatusText)
                 .font(.caption).foregroundStyle(model.runtime.mode == .jit ? Color.green : Color.secondary)
             if ISHKernel.shared.isBooted && model.runtimeJITEnabled && model.runtime.mode != .unknown && model.runtime.mode != .jit {
-                Text(model.runtime.runtimeJITState == .buildNotEmitting
-                     ? "Runtime JIT is requested but this build is AOT-only."
-                     : "Runtime JIT is requested but the active Shell did not report a JIT code region.")
+                let warning: LocalizedStringKey = model.runtime.runtimeJITState == .buildNotEmitting
+                    ? "Runtime JIT is requested but this build is AOT-only."
+                    : "Runtime JIT is requested but the active Shell did not report a JIT code region."
+                Text(warning)
                     .font(.caption).foregroundStyle(.orange)
             }
             if model.enabled {
-                ForEach(AOJITImage.catalog) { image in
+                let images = model.runtime.usableImages
+                if images.isEmpty {
+                    let emptyMessage: LocalizedStringKey = model.runtime.mode == .unknown
+                        ? "Waiting for the Shell image report" : "No usable precompiled images"
+                    Text(emptyMessage)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(images) { image in
                     row(image)
+                }
+                ForEach(model.runtime.rejected.sorted(), id: \.self) { path in
+                    HStack {
+                        Text(verbatim: path).font(.caption.monospaced())
+                        Spacer()
+                        badge("Rejected", color: .red)
+                    }
                 }
                 if let error = model.fixError {
                     Text(error).font(.caption).foregroundStyle(.red)
@@ -173,12 +203,8 @@ struct AOJITSettingsSection: View {
             Text("AOJIT")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Runs JIT code recorded and compiled ahead of time for the libraries below, instead of emulating them instruction by instruction. Shell pipelines typically run 2–4× faster. Applies to commands started after switching.")
-                // [T-aojit-family]
-                Text("Each library has one image, recorded from the build listed: that build runs at full speed. Other versions of the same library still run the code that did not change from the image and emulate the rest, so they get part of the gain.")
-                if !model.enabled {
-                    Text("Covers: \(AOJITImage.catalog.map(\.name).joined(separator: ", "))")
-                }
+                Text("Only images accepted by the running Shell are listed as usable. A package match is not a performance measurement. Changes apply to new processes.")
+                Text("Other versions may reuse matching blocks. Coverage counts blocks, not elapsed time.")
             }
         }
         .onAppear { if ISHKernel.shared.isBooted { model.refresh() } }
@@ -226,9 +252,9 @@ struct AOJITSettingsSection: View {
             // [T-aojit-family] What the installed file gets from the image.
             switch state {
             case .matched:
-                Text("Full speed: this is the recorded build.").font(.caption2).foregroundStyle(.secondary)
+                Text("The installed build matches the recorded image.").font(.caption2).foregroundStyle(.secondary)
             case .family(let file):
-                Text("Another version is installed (\(file)): code unchanged since \(image.build.package) runs from the image, the rest is emulated.")
+                Text("Another version is installed (\(file)). Matching blocks from \(image.build.package) may be reused.")
                     .font(.caption2).foregroundStyle(.secondary)
             case .mismatch:
                 Text("The installed file is not a version this image can serve, so it runs without AOJIT.")
@@ -266,7 +292,7 @@ struct AOJITSettingsSection: View {
                     if model.fixing == image.id {
                         HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Installing…") }
                     } else if case .family = state {
-                        Text("Install \(image.build.package) for full speed")
+                        Text("Install recorded build: \(image.build.package)")
                     } else {
                         Text("Fix: install \(image.build.package)")
                     }

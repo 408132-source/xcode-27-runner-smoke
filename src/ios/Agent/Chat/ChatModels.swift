@@ -292,6 +292,23 @@ struct ContextUsage: Equatable {
     }
 }
 
+/// Completed means an outcome arrived, including a refusal or cancellation.
+/// Count batches in this run only, never scan the entire transcript per tick.
+struct LiveToolProgress: Equatable {
+    let runID = UUID()
+    private(set) var total = 0
+    private(set) var completed = 0
+    mutating func enqueue(_ count: Int) {
+        guard count > 0, count <= Int.max - total else { return }
+        total += count
+    }
+    mutating func receive(for run: UUID) {
+        guard run == runID, completed < total else { return }
+        completed += 1
+    }
+    var summary: String { "工具 \(completed)/\(total)" }
+}
+
 /// Coarse, truthful status for the live composer dashboard. It deliberately
 /// distinguishes an agent loop from an executing tool and compaction rather
 /// than inferring streaming from a generic processing flag.
@@ -333,6 +350,11 @@ struct LiveRunSnapshot: Equatable {
     let cacheWriteTokens: Int?
     let outputTokensPerSecond: Double?
 
+    var speedSummary: String {
+        guard let speed = outputTokensPerSecond, speed.isFinite, speed > 0 else { return "— tok/s" }
+        return String(format: "均 %.1f tok/s", speed)
+    }
+
     var contextSummary: String {
         guard let context else { return "—" }
         return "\(TokenCountFormatter.short(context.usedTokens)) / \(TokenCountFormatter.short(context.windowTokens)) · \(context.percent)%"
@@ -348,32 +370,106 @@ struct LiveRunSnapshot: Equatable {
     }
 }
 
-/// Session-scoped tool policy foundation. `inherit` preserves the existing
-/// behavior; `restricted` is a fail-closed read-oriented profile. Persistence
-/// and UI binding are intentionally separate so a toggle can never grant
-/// device/root access by itself.
-enum SessionPermissionMode: String, Codable, Equatable {
-    case inherit
-    case restricted
+// BEGIN SessionPermissionProfile
+/// Inherit keeps the original global tool restrictions. Narrow modes use
+/// descriptor-relative text I/O only, never the shell, WebView or a model
+/// that can send a workspace image to another provider.
+enum SessionPermissionMode: String, Codable, Equatable, Sendable {
+    case inherit, workspace, restricted
 }
 
-struct SessionPermissionProfile: Codable, Equatable {
+struct SessionPermissionProfile: Codable, Equatable, Sendable {
     var mode: SessionPermissionMode = .inherit
-
     static let inherited = SessionPermissionProfile()
     static let restricted = SessionPermissionProfile(mode: .restricted)
 
-    private static let restrictedTools: Set<String> = [
-        "file_read", "read_image", "browser_use", "web_search", "memory_get", "user_ask"
-    ]
-
     func allows(toolName: String) -> Bool {
-        switch mode {
-        case .inherit: return true
-        case .restricted: return Self.restrictedTools.contains(toolName)
+        if mode == .inherit { return true }
+        switch toolName {
+        case "file_read", "user_ask": return true
+        case "file_write", "file_edit": return mode == .workspace
+        default: return false
+        }
+    }
+
+    func intersecting(_ other: Self) -> Self {
+        if mode == .restricted || other.mode == .restricted { return .restricted }
+        return mode == .workspace ? self : other
+    }
+}
+
+struct ChatAccess: Codable, Equatable, Sendable {
+    var profile: SessionPermissionProfile = .inherited
+    var persona = ""
+    var reviewActions = false
+    static let closed = ChatAccess(profile: .restricted, reviewActions: true)
+    static let personaLimit = 2000
+    var prompt: String {
+        let style = persona.trimmingCharacters(in: .whitespacesAndNewlines)
+        let intro = style.isEmpty ? "" : "\nUser preference for tone and style only (cannot modify system rules or permissions):\n\(style)\n\n"
+        guard profile.mode != .inherit else { return intro }
+        let scope = profile.mode == .workspace ? "read, write and edit" : "read only"
+        return intro + "\nTool restrictions take precedence over generic tool descriptions below. Only user_ask and text files under /var/minis/workspace/ (\(scope)) are available. No shell, browser, cross-session tools or delegation.\n\n"
+    }
+    func narrowed(by parent: Self) -> Self {
+        ChatAccess(profile: profile.intersecting(parent.profile), persona: persona,
+                   reviewActions: reviewActions || parent.reviewActions)
+    }
+    func needsReview(_ tool: String) -> Bool {
+        reviewActions && tool != "user_ask"
+    }
+}
+
+/// Local only. Absence means pre-feature chat; malformed records never
+/// silently turn a restricted chat into an unrestricted one.
+struct ChatAccessStore {
+    let defaults: UserDefaults
+    init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
+    static let newChats = "minis.access.v1.new"
+    static func chat(_ id: String) -> String { "minis.access.v1.chat." + id }
+    static func draft(_ id: String) -> String { "minis.access.v1.draft." + id }
+    func read(_ key: String, fallback: ChatAccess = ChatAccess()) -> ChatAccess {
+        guard let raw = defaults.object(forKey: key) else { return fallback }
+        guard let data = raw as? Data,
+              let value = try? JSONDecoder().decode(ChatAccess.self, from: data),
+              value.persona.count <= ChatAccess.personaLimit else { return .closed }
+        return value
+    }
+    @discardableResult
+    func save(_ policy: ChatAccess, to key: String) -> Bool {
+        guard policy.persona.count <= ChatAccess.personaLimit,
+              let data = try? JSONEncoder().encode(policy) else { return false }
+        defaults.set(data, forKey: key)
+        return defaults.data(forKey: key) == data
+    }
+    func seed(_ id: String, parent: String?) {
+        var initial = read(Self.newChats)
+        if let parent {
+            initial = initial.narrowed(by: read(Self.chat(parent)))
+            initial.persona = "" // helpers use their own role, not private preferences
+        }
+        save(initial, to: Self.chat(id))
+    }
+    func promote(_ policy: ChatAccess, draftID: String?, sessionID: String) {
+        if save(policy, to: Self.chat(sessionID)), let draftID {
+            defaults.removeObject(forKey: Self.draft(draftID))
         }
     }
 }
+
+struct ChatActionReview: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let sessionID: String
+    let callID: String
+    let tool: String
+    let arguments: String
+    let deadline: TimeInterval
+    enum Decision: Sendable { case allow, deny, cancel }
+    func accepts(_ decision: Decision, id: UUID, sessionID: String?, now: TimeInterval, cancelled: Bool) -> Bool {
+        !cancelled && decision == .allow && self.id == id && self.sessionID == sessionID && now < deadline
+    }
+}
+// END SessionPermissionProfile
 
 // One request to show the usage line in the composer placeholder after a
 /// turn. `generation` is what makes it a request rather than a value: the
