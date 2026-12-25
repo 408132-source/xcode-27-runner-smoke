@@ -638,6 +638,12 @@ struct EngineeringCapabilityPolicy: Equatable, Sendable {
             guard policy.globalStates[capability] != .unknown,
                   capability != .cache || policy.status(for: .build).effectiveState == .enabled else { return false }
         }
+        // A malformed numeric 0/1 must not compare equal to the requested
+        // Boolean in the Darwin preferences cache. Keep the value unknown
+        // (never remove it and inherit a permissive default) during repair.
+        if !enabled, policy.globalStates[capability] == .unknown {
+            defaults.set("invalid", forKey: capability.storageKey)
+        }
         defaults.set(enabled, forKey: capability.storageKey)
         return defaults.object(forKey: capability.storageKey).flatMap(strictBool) == enabled
     }
@@ -712,6 +718,11 @@ struct EngineeringCapabilityPolicy: Equatable, Sendable {
             defaults.removeObject(forKey: key)
             return defaults.object(forKey: key) == nil
         case .disabled:
+            // Do not let a cached NSNumber(1) suppress a Bool(true) write.
+            // Missing means inherit, so never remove a malformed restriction.
+            if let raw = defaults.object(forKey: key), strictBool(raw) == nil {
+                defaults.set("invalid", forKey: key)
+            }
             defaults.set(true, forKey: key)
             return defaults.object(forKey: key).flatMap(strictBool) == true
         }

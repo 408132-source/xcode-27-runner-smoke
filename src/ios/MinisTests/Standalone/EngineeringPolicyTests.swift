@@ -85,21 +85,38 @@ struct EngineeringPolicyTests {
         let key = EngineeringCapability.build.storageKey
         let projectKey = "\(key).project.\(a.storageID)"
         let malformed: [Any] = [1, 0, "true", "0", 2.5, Data([1]), [1]]
-        for raw in malformed + [false] {
+        for (index, raw) in (malformed + [false]).enumerated() {
+            // A stored CFBoolean true and NSNumber(1) can compare equal on
+            // Darwin. Do not rely on an equal-value write changing plist type.
+            store.removeObject(forKey: projectKey)
+            check(store.object(forKey: projectKey) == nil)
             store.set(raw, forKey: projectKey)
-            check(load().status(for: .build, project: a).projectOverride == nil)
+            let override = load().status(for: .build, project: a).projectOverride
+            precondition(override == nil, "Malformed project fixture \(index) accepted")
+            count += 1
             check(!Policy.setStoredProjectOverride(.inherit, for: .build, project: a, defaults: store))
             check(load().status(for: .cache, project: a).reason == .dependencyUnknown)
             check(gate(load(), .cache) == .denied(.capabilityUnknown))
             check(gate(load(b), .cache, b) == .allowed)
+            check(Policy.setStoredProjectOverride(.disabled, for: .build, project: a, defaults: store))
+            check(load().status(for: .build, project: a).projectOverride == .disabled)
+            check(gate(load(), .cache) == .denied(.dependencyDisabled))
         }
         check(Policy.setStoredProjectOverride(.disabled, for: .build, project: a, defaults: store))
         check(Policy.setStoredProjectOverride(.inherit, for: .build, project: a, defaults: store))
         for raw in malformed {
+            // Isolate the global fixture too: a preceding Bool may compare
+            // equal to the next integer in Darwin's preferences cache.
+            store.removeObject(forKey: key)
+            check(store.object(forKey: key) == nil)
             store.set(raw, forKey: key)
             check(load().status(for: .build).globalState == .unknown)
             check(gate(load(), .cache) == .denied(.capabilityUnknown))
-            check(!set(.build, true) && set(.build, false))
+            check(!set(.build, true))
+            check(load().status(for: .build).globalState == .unknown)
+            check(set(.build, false))
+            check(load().status(for: .build).globalState == .disabled)
+            check(gate(load(), .cache) == .denied(.dependencyDisabled))
         }
         print("EngineeringPolicyTests: \(count) checks passed")
     }

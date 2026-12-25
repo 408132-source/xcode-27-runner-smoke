@@ -49,18 +49,34 @@ enum SharedContainerStore {
 
     static let lifetime: TimeInterval = 300
 
+    private static func persist(_ inbox: Inbox, to url: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(inbox).write(to: url, options: .atomic)
+    }
+
     /// Both the extension and Open In write here. Lock a stable inode, NOT the
     /// manifest replaced by .atomic. Only metadata IO runs under this lock.
     /// A failed read/write leaves the previous handoff untouched.
     private static func transaction(_ mutate: (inout Inbox) -> Void) -> Inbox? {
-        guard let root = sharedFileDirectory?.deletingLastPathComponent() else { return nil }
+        guard let root = sharedFileDirectory?.deletingLastPathComponent() else {
+            NSLog("[Share] transaction stage=root unavailable")
+            return nil
+        }
         let lock = root.appendingPathComponent(".pendingShare.lock")
-        let fd = open(lock.path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
-        guard fd >= 0 else { return nil }
+        var fd: Int32
+        repeat { fd = open(lock.path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600)) } while fd < 0 && errno == EINTR
+        guard fd >= 0 else { NSLog("[Share] transaction stage=open errno=%d", errno); return nil }
         defer { close(fd) }
-        guard flock(fd, LOCK_EX) == 0 else { return nil }
+        while flock(fd, LOCK_EX) != 0 {
+            let code = errno
+            if code == EINTR { continue }
+            NSLog("[Share] transaction stage=flock errno=%d", code)
+            return nil
+        }
         defer { flock(fd, LOCK_UN) }
         let url = root.appendingPathComponent(".pendingShare.json")
+        var stage = "read"
         do {
             let bytes: Data
             do {
@@ -70,6 +86,7 @@ enum SharedContainerStore {
                 // consumed manifest remains empty so this cannot replay.
                 bytes = sharedDefaults?.data(forKey: pendingShareKey) ?? Data()
             }
+            stage = "decode"
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let old: Inbox
@@ -84,9 +101,9 @@ enum SharedContainerStore {
             var inbox = old
             mutate(&inbox)
             if old != inbox {
-                let encoder = JSONEncoder()
-                encoder.dateEncodingStrategy = .iso8601
-                try encoder.encode(inbox).write(to: url, options: .atomic)
+                stage = "encode-write"
+                try Self.persist(inbox, to: url)
+                stage = "cleanup"
                 sharedDefaults?.removeObject(forKey: pendingShareKey)
                 // Never delete a file still referenced by another delivery.
                 // No cleanup on a failed commit, including a failed ACK.
@@ -95,7 +112,11 @@ enum SharedContainerStore {
             }
             return inbox
         } catch {
-            NSLog("[Share] pending record I/O failed (%ld)", (error as NSError).code)
+            let failure = error as NSError
+            NSLog("[Share] transaction stage=%@ domain=%@ code=%ld", stage, failure.domain, failure.code)
+            if let reason = failure.userInfo[NSUnderlyingErrorKey] as? NSError {
+                NSLog("[Share] transaction stage=%@ underlying domain=%@ code=%ld", stage, reason.domain, reason.code)
+            }
             return nil
         }
     }

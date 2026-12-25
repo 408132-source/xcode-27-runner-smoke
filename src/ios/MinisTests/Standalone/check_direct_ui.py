@@ -181,7 +181,42 @@ edit.save(original)
 check(store.writes == 1)
 edit.save(store.current!)
 check(store.writes == 2 && store.current?.effectiveCustomUserAgent == nil)
-print("Provider UA: \(count-jit) checks; PASS \(count) offline checks")
+print("Provider UA: \(count-jit) checks")
+'''
+swift += between(read('Views/Settings/SettingsSheet.swift'), 'private enum MinisStarter:', '@MainActor\nprivate struct MinisDevelopmentPanel')
+swift += r'''
+func checkStarters() throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory:true)
+    try fm.createDirectory(at:base, withIntermediateDirectories:false)
+    defer { try? fm.removeItem(at:base) }
+    let bin = base.appendingPathComponent("usr/bin", isDirectory:true)
+    try fm.createDirectory(at:bin.appendingPathComponent("make"), withIntermediateDirectories:true)
+    let file = bin.appendingPathComponent("clang")
+    try Data([1]).write(to:file)
+    try fm.createSymbolicLink(at:bin.appendingPathComponent("gcc"), withDestinationURL:file)
+    try fm.createSymbolicLink(at:base.appendingPathComponent("bin"), withDestinationURL:bin)
+    let tools = MinisStarter.inventory(at:base)
+    check(tools.count == 9 && tools.contains("clang · /usr/bin/clang"))
+    check(tools.filter { $0.contains(" · /") }.count == 1)
+    check(MinisStarter.allCases.count == 4)
+    for template in MinisStarter.allCases {
+        let first = try template.export(to:base)
+        let second = try template.export(to:base)
+        let bytes = try Data(contentsOf:first)
+        check(first != second && first.lastPathComponent == template.fileName)
+        check(!bytes.isEmpty && bytes == Data(template.source.utf8))
+        check(try Data(contentsOf:second) == bytes)
+        check(!template.plan.isEmpty)
+        if template == .preferenceBundle {
+            let plist = try PropertyListSerialization.propertyList(from:bytes, format:nil) as? [String:Any]
+            check(plist?["PreferenceSpecifiers"] is [Any])
+        }
+    }
+}
+let beforeStarters = count
+try checkStarters()
+print("Development panel: \(count-beforeStarters) checks; PASS \(count) offline checks")
 '''
 root = Path('/opt/minis-swift-linux/6.0.3-focal/rootfs')
 with tempfile.TemporaryDirectory(prefix='direct-ui-',dir=root/'work' if linux else None) as tmp:

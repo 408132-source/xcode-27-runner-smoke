@@ -1,10 +1,25 @@
 // Compile with production policy + ScopedWorkspace blocks using check_chat_access.py.
 import Foundation
 @main struct AccessTests {
-    @MainActor static func main() async throws {
+    private static func report(_ message: String) {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
+    }
+
+    @MainActor static func main() async {
+        do {
+            let n = try await runChecks()
+            print("PASS \(n) chat policy + workspace checks")
+        } catch {
+            report("FAIL: unexpected Swift error: \(error)")
+            exit(1)
+        }
+    }
+
+    @MainActor private static func runChecks() async throws -> Int {
+        report("chat-access: policy")
         var n = 0
         func check(_ value: Bool, _ label: String) {
-            guard value else { print("FAIL: " + label); exit(1) }; n += 1
+            guard value else { report("FAIL: " + label); exit(1) }; n += 1
         }
         let suite = "access-test-" + UUID().uuidString
         let prefs = UserDefaults(suiteName: suite)!
@@ -51,6 +66,7 @@ import Foundation
         check(!r.accepts(.allow, id:r.id, sessionID:"b", now:1, cancelled:false), "wrong chat")
         check(!r.accepts(.allow, id:UUID(), sessionID:"a", now:1, cancelled:false), "stale")
         check(!r.accepts(.allow, id:r.id, sessionID:"a", now:1, cancelled:true), "cancel")
+        report("chat-access: workspace setup")
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent(suite)
         try fm.createDirectory(at: base, withIntermediateDirectories: false)
@@ -62,12 +78,14 @@ import Foundation
             let json = String(decoding: try JSONSerialization.data(withJSONObject: obj), as: UTF8.self)
             return try await ScopedWorkspace.shared.perform(base: base, session: session ?? sid, tool: name, json: json)
         }
+        report("chat-access: actor file I/O")
         let file = prefix + "dir/a"
         _ = try await run("file_write", file, ["create_dirs":true,"content":"abc\ndef"])
         check(try await run("file_read", file, ["offset":2]) == "def", "offset")
         _ = try await run("file_write", file, ["append":true,"content":"中"])
         _ = try await run("file_edit", file, ["old_string":"abc", "new_string":"updated"])
         check(try await run("file_read", file) == "updated\ndef中", "append+edit")
+        report("chat-access: links and denials")
         let other = base.appendingPathComponent("outside")
         try Data("DO NOT CHANGE".utf8).write(to: other)
         try fm.createSymbolicLink(at: root.appendingPathComponent("symlink"), withDestinationURL: other)
@@ -84,6 +102,7 @@ import Foundation
         do { _ = try await run("file_read", file, session:UUID().uuidString); check(false, "cross session") }
         catch { check(true, "other session") }
         check(try Data(contentsOf: other) == Data("DO NOT CHANGE".utf8), "outside intact")
-        print("PASS \(n) chat policy + workspace checks")
+        report("chat-access: cleanup")
+        return n
     }
 }

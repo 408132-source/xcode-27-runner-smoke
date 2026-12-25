@@ -100,6 +100,14 @@ struct SettingsSheet: View {
                     }
                 }
 
+                Section("开发环境") {
+                    NavigationLink {
+                        MinisDevelopmentPanel()
+                    } label: {
+                        Label("环境检查与源码模板", systemImage: "hammer")
+                    }
+                }
+
                 Section("Agent Runtime") {
                     NavigationLink {
                         ChatAccessEditor(vm: nil)
@@ -711,6 +719,141 @@ struct SettingsSheet: View {
             }
         }
         return id.isEmpty ? UIDevice.current.model : id
+    }
+}
+
+// MARK: - Clean-room Apelin-compatible development environment surface
+private enum MinisStarter: String, CaseIterable, Hashable {
+    case swiftUIKit = "UIKit App（Swift）"
+    case objectiveC = "UIKit App（Objective-C）"
+    case commandLine = "Command-line Tool（C）"
+    case preferenceBundle = "Preference Bundle（Objective-C）"
+
+    var fileName: String {
+        switch self {
+        case .swiftUIKit: return "MinisUIKitStarter.swift"
+        case .objectiveC: return "MinisUIKitStarter.m"
+        case .commandLine: return "main.c"
+        case .preferenceBundle: return "Root.plist"
+        }
+    }
+
+    var source: String {
+        switch self {
+        case .swiftUIKit:
+            return "import UIKit\n\nfinal class ViewController: UIViewController {\n    override func viewDidLoad() {\n        super.viewDidLoad()\n        view.backgroundColor = .systemBackground\n    }\n}\n"
+        case .objectiveC:
+            return "#import <UIKit/UIKit.h>\n\n@interface ViewController : UIViewController\n@end\n\n@implementation ViewController\n@end\n"
+        case .commandLine:
+            return "#include <stdio.h>\n\nint main(void) {\n    puts(\"Hello from Minis\");\n    return 0;\n}\n"
+        case .preferenceBundle:
+            return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>PreferenceSpecifiers</key><array/></dict></plist>\n"
+        }
+    }
+
+    var plan: String {
+        switch self {
+        case .swiftUIKit, .objectiveC: return "生成 UIKit 源文件；需在 Apple/Xcode 环境中创建签名工程。"
+        case .commandLine: return "生成独立 C 入口；不执行、不安装。"
+        case .preferenceBundle: return "生成偏好设置清单；需另行提供受信任的宿主工程。"
+        }
+    }
+
+    func export(to root: URL) throws -> URL {
+        let folder = root.appendingPathComponent("minis-starter-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(fileName)
+        try Data(source.utf8).write(to: file, options: .atomic)
+        return file
+    }
+
+    /// Check only known paths in the mounted rootfs. A file (including an
+    /// iSH fakefs link placeholder) does not prove a working executable.
+    static func inventory(at root: URL) -> [String] {
+        let fm = FileManager.default
+        let directories = ["usr/bin", "usr/local/bin", "bin"]
+        return ["clang", "gcc", "swiftc", "make", "cmake", "ninja", "ld", "ar", "pkg-config"].map { tool in
+            for directory in directories {
+                let relative = directory + "/" + tool
+                var file = root
+                var present = true
+                for part in relative.split(separator: "/") {
+                    file.appendPathComponent(String(part))
+                    let expected: FileAttributeType = part == tool ? .typeRegular : .typeDirectory
+                    guard let attrs = try? fm.attributesOfItem(atPath: file.path),
+                          attrs[.type] as? FileAttributeType == expected else {
+                        present = false
+                        break
+                    }
+                }
+                if present { return tool + " · /" + relative }
+            }
+            return tool + " · 未在常用路径发现"
+        }
+    }
+}
+
+@MainActor
+private struct MinisDevelopmentPanel: View {
+    @State private var inventory: [String] = []
+    @State private var status = "未检查"
+    @State private var template = MinisStarter.commandLine
+    @State private var exported: URL?
+    @State private var failed = false
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Shell 容器", value: status)
+                ForEach(inventory, id: \.self) { Text($0) }
+                LabeledContent("本应用构建 SDK", value: Bundle.main.object(forInfoDictionaryKey: "DTSDKName") as? String ?? "未知")
+                LabeledContent("设备 Helper", value: "未连接")
+                Button("重新检查", action: refresh)
+            } header: {
+                Text("工具链与 SDK")
+            } footer: {
+                Text("只检查 Minis 容器内的路径，不执行程序。构建 SDK 不代表手机已安装该 SDK；无法从这里确认 Apelin 工具链。")
+            }
+            Section {
+                Picker("源码模板", selection: $template) {
+                    ForEach(MinisStarter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .onChange(of: template) { _ in
+                    exported = nil
+                    failed = false
+                }
+                Text(template.plan).font(.footnote)
+                Text(template.source).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                Button("生成共享源码") {
+                    do { exported = try template.export(to: AIChatViewModel.minisSharedPersistentDir); failed = false }
+                    catch { exported = nil; failed = true }
+                }
+                if let exported {
+                    Text("shared/" + exported.deletingLastPathComponent().lastPathComponent + "/" + exported.lastPathComponent).textSelection(.enabled)
+                    ShareLink(item: exported) { Label("分享源文件", systemImage: "square.and.arrow.up") }
+                }
+                if failed { Text("写入失败，请检查共享目录和可用空间。").foregroundStyle(.red) }
+            } header: {
+                Text("模板与构建计划")
+            } footer: {
+                Text("仅生成示例源文件；不会自动编译、签名或安装。")
+            }
+            Section("权限") {
+                NavigationLink("新对话权限与逐次审批") { ChatAccessEditor(vm: nil) }
+                NavigationLink("工程能力与工作区限制") { ToolsSettingsView() }
+            }
+        }
+        .navigationTitle("开发环境")
+        .onAppear(perform: refresh)
+    }
+
+    private func refresh() {
+        let manager = RootfsManager.shared
+        inventory = []
+        if manager.didResetWhileBooted { status = "需要重启应用"; return }
+        guard manager.isInstalled else { status = "未就绪"; return }
+        status = ISHKernel.shared.isBooted ? "运行中" : "已安装 · 未启动"
+        inventory = MinisStarter.inventory(at: manager.dataPath)
     }
 }
 

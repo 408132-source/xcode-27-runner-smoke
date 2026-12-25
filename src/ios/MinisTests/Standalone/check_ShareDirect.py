@@ -12,9 +12,21 @@ store = read('Shared/SharedContainerStore.swift')
 coord = read('Shared/ShareCoordinator.swift')
 # Stub only platform boundaries: isolated App Group, UI signals, logger and toast.
 store = store[:store.index('    static var sharedFileDirectory:')] + '''
-    static var sharedFileDirectory: URL? { URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("ShareExtension", isDirectory: true) }
+    private static let testRoot: URL = {
+        guard let path = getenv("SHARE_TEST_GROUP"), path.pointee != 0 else {
+            fatalError("Missing isolated ShareDirect group")
+        }
+        return URL(fileURLWithPath: String(cString: path), isDirectory: true)
+    }()
+    static var sharedFileDirectory: URL? { testRoot.appendingPathComponent("ShareExtension", isDirectory: true) }
 ''' + store[store.index('    // MARK:', store.index('    static var sharedFileDirectory:')):]
-store = store.replace('"group.com.openminis.app"', '"test.share." + URL(fileURLWithPath: CommandLine.arguments[1]).lastPathComponent')
+store = store.replace('"group.com.openminis.app"', '"test.share." + testRoot.lastPathComponent')
+# Test-only fault injection in the temporary harness. Production sources stay
+# free of test knobs; a failed persistence must preserve the prior manifest.
+store = store.replace('bytes = try Data(contentsOf: url)', '''if let fault = getenv("MINIS_SHARE_TEST_FAULT"), String(cString:fault) == "read" { throw CocoaError(.fileReadNoPermission) }
+                bytes = try Data(contentsOf: url)''')
+store = store.replace('try encoder.encode(inbox).write(to: url, options: .atomic)', '''if let fault = getenv("MINIS_SHARE_TEST_FAULT"), String(cString:fault) == "write" { throw CocoaError(.fileWriteNoPermission) }
+        try encoder.encode(inbox).write(to: url, options: .atomic)''')
 coord = coord.replace('import Combine', '''
 protocol ObservableObject {}
 @propertyWrapper struct Published<T> { var wrappedValue:T }
@@ -59,10 +71,92 @@ struct ShareFeedbackToast { static func show(_ message:String) {} }
         func text(_ s:String) -> PendingShare { .init(items: [.init(kind: .inlineText, value:s)], timestamp:Date()) }
         let a = text("A"), b = text("B")
         let disk = SharedContainerStore.self
-        #if os(Linux)
+        if getenv("SHARE_TEST_FAILURES") != nil {
+            let dir = disk.sharedFileDirectory!
+            let root = dir.deletingLastPathComponent()
+            let manifest = root.appendingPathComponent(".pendingShare.json")
+            let attachment = dir.appendingPathComponent("fault-keep.pdf")
+            let fm = FileManager.default
+            try fm.createDirectory(at:dir, withIntermediateDirectories:true)
+            for mode in ["read", "write", "malformed"] {
+                try? fm.removeItem(at:manifest)
+                try? fm.removeItem(at:attachment)
+                disk.sharedDefaults?.removeObject(forKey:"pendingShare")
+                try Data([9, 8, 7]).write(to:attachment)
+                let seed = PendingShare(items:[.init(kind:.inlineText, value:"old"),
+                    .init(kind:.attachment, value:"fault-keep.pdf")], timestamp:Date())
+                precondition(disk.savePendingShare(seed), "fault fixture seed failed mode="+mode)
+                let valid = try Data(contentsOf:manifest)
+                var before = valid
+                let sentinel = Data("legacy-must-survive".utf8)
+                disk.sharedDefaults?.set(sentinel, forKey:"pendingShare")
+                if mode == "malformed" {
+                    before = Data("{not-json".utf8)
+                    try before.write(to:manifest, options:.atomic)
+                } else {
+                    precondition(setenv("MINIS_SHARE_TEST_FAULT", mode, 1) == 0)
+                }
+                let accepted = disk.savePendingShare(text("new"))
+                unsetenv("MINIS_SHARE_TEST_FAULT")
+                precondition(!accepted, "fault accepted mode="+mode)
+                let after = try Data(contentsOf:manifest)
+                if after != before {
+                    let limit = min(before.count, after.count)
+                    let first = (0..<limit).first { before[$0] != after[$0] } ?? limit
+                    fatalError("manifest changed mode=\(mode) before=\(before.count) after=\(after.count) firstDifference=\(first) beforeTail=\(String(decoding: before.suffix(160), as: UTF8.self)) afterTail=\(String(decoding: after.suffix(160), as: UTF8.self))")
+                }
+                let attachmentURL = disk.attachmentURL(named:"fault-keep.pdf")
+                precondition(attachmentURL != nil, "attachment removed mode="+mode)
+                let attachmentAfter = try Data(contentsOf:attachmentURL!)
+                precondition(attachmentAfter == Data([9, 8, 7]), "attachment changed mode="+mode)
+                precondition(disk.sharedDefaults?.data(forKey:"pendingShare") == sentinel, "legacy defaults cleared mode="+mode)
+                // Repair only the deliberately damaged fixture. A real read or
+                // write failure must be recoverable using the original bytes.
+                if mode == "malformed" { try valid.write(to:manifest, options:.atomic) }
+                precondition(disk.savePendingShare(text("new")), "retry failed: "+mode)
+                guard let delivery = disk.inbox(routingTo:"fault")?.deliveries.first else {
+                    fatalError("missing retry delivery: "+mode)
+                }
+                precondition(delivery.share.items == seed.items + text("new").items)
+                precondition(disk.sharedDefaults?.object(forKey:"pendingShare") == nil)
+                // Unlike merging another item, a successful ACK would actually
+                // remove this attachment. Force that commit to fail first.
+                let routed = try Data(contentsOf:manifest)
+                disk.sharedDefaults?.set(sentinel, forKey:"pendingShare")
+                precondition(setenv("MINIS_SHARE_TEST_FAULT", "write", 1) == 0)
+                let acknowledged = disk.acknowledge(delivery)
+                unsetenv("MINIS_SHARE_TEST_FAULT")
+                precondition(!acknowledged, "ACK succeeded on failed write")
+                let retained = try Data(contentsOf:manifest)
+                let payload = try Data(contentsOf:attachment)
+                precondition(retained == routed && payload == Data([9, 8, 7]))
+                precondition(disk.sharedDefaults?.data(forKey:"pendingShare") == sentinel)
+                precondition(disk.inbox()?.deliveries == [delivery])
+                precondition(disk.acknowledge(delivery) && !disk.acknowledge(delivery))
+                precondition(!fm.fileExists(atPath:attachment.path) && disk.inbox()?.isEmpty == true)
+                precondition(disk.sharedDefaults?.object(forKey:"pendingShare") == nil)
+            }
+            print("PASS: read/write/decode fault preserved manifest, attachment and defaults; failed ACK and exact retry")
+            return
+        }
         if let id = getenv("SHARE_TEST_WRITER") {
             let tag = String(cString:id)
-            for n in 0..<8 { precondition(disk.savePendingShare(text("\(tag)-\(n)"))) }
+            let root = URL(fileURLWithPath: String(cString: getenv("SHARE_TEST_BARRIER")!))
+            print("writer \(tag) started"); fflush(stdout)
+            try Data([1]).write(to:root.appendingPathComponent(".writer-"+tag))
+            let deadline = Date().addingTimeInterval(20)
+            while (try FileManager.default.contentsOfDirectory(atPath:root.path).filter { $0.hasPrefix(".writer-") }.count) < 4 {
+                guard Date() < deadline else { fatalError("start barrier timeout writer="+tag) }
+                usleep(5_000)
+            }
+            print("writer \(tag) barrier-ready"); fflush(stdout)
+            for n in 0..<8 {
+                let key = tag + "-" + String(n)
+                print("save begin " + key); fflush(stdout)
+                let saved = disk.savePendingShare(text(key))
+                print("save \(key) result=\(saved)"); fflush(stdout)
+                guard saved else { fatalError("savePendingShare failed: " + key) }
+            }
             return
         }
         if let stage = getenv("SHARE_RESTART") {
@@ -116,11 +210,13 @@ struct ShareFeedbackToast { static func show(_ message:String) {} }
             }
             return
         }
-        let parallel = disk.inbox(routingTo:"parallel")!.deliveries[0]
-        precondition(Set(parallel.share.items.map(\.value)).count == 32 && parallel.share.items.count == 32)
+        guard let routed = disk.inbox(routingTo:"parallel"), routed.pending == nil,
+              routed.deliveries.count == 1, let parallel = routed.deliveries.first,
+              parallel.target == "parallel" else { fatalError("missing or ambiguous writer delivery") }
+        let expected = Set((0..<4).flatMap { writer in (0..<8).map { "\(writer)-\($0)" } })
+        precondition(Set(parallel.share.items.map(\.value)) == expected && parallel.share.items.count == 32)
         precondition(disk.acknowledge(parallel))
         print("PASS: 4 writers × 8 independent app-group saves")
-        #endif
         precondition(disk.savePendingShare(a) && disk.savePendingShare(b))
         precondition(disk.inbox()?.pending?.items == a.items + b.items)
         precondition(disk.inbox()?.deliveries.isEmpty == true)
@@ -242,24 +338,56 @@ if linux:
 with tempfile.TemporaryDirectory(dir=root/'work' if linux else None, prefix='share-direct-') as path:
     tmp = Path(path)
     dest = '/work/'+tmp.name if linux else path
-    store = store.replace('CommandLine.arguments[1]', '"'+dest+'"')
+    # Pass the group as an argument so all writers see the same lock and
+    # manifest, while failure injection and restart use independent stores.
     (tmp/'Tests.swift').write_text('\n'.join([read('Shared/PendingShare.swift'),store,coord,tests]))
     cmd = ['minis-swift-linux'] if linux else ['swiftc']
     subprocess.run(cmd+['-parse-as-library',dest+'/Tests.swift','-o',dest+'/tests'],check=True)
     run=['chroot',str(root),'/usr/bin/env','-i','HOME='+dest,'TMPDIR='+dest,'LD_LIBRARY_PATH=/usr/lib/swift/linux:/usr/lib/swift/host:/usr/lib'] if linux else []
-    import os, sys
-    if sys.platform.startswith('linux'):
-        writers = [subprocess.Popen(run+[f'SHARE_TEST_WRITER={n}', dest+'/tests'] if linux else [dest+'/tests'],
-                                    env=dict(os.environ, SHARE_TEST_WRITER=str(n))) for n in range(4)]
-        assert [w.wait() for w in writers] == [0]*4
-    subprocess.run(run+[dest+'/tests'],check=True)
+    # Exercise the same isolated stores on Darwin and in the Linux chroot.
+    def group(label):
+        folder = tmp / (tmp.name + '-' + label)
+        folder.mkdir()
+        return dest + '/' + folder.name
+
+    def launch(store_dir, *flags):
+        return run + ['/usr/bin/env', 'SHARE_TEST_GROUP='+store_dir, *flags, dest+'/tests']
+
+    fault = subprocess.run(launch(group('fault'), 'SHARE_TEST_FAILURES=1'),
+                           capture_output=True, text=True, timeout=60)
+    if fault.returncode or 'failed ACK and exact retry' not in fault.stdout:
+        raise AssertionError(f'ShareDirect fault exits={fault.returncode}; stdout={fault.stdout[-2000:]}; stderr={fault.stderr[-3000:]}')
+    print(fault.stdout.strip(), flush=True)
+
+    shared = group('concurrent')
+    barrier = group('barrier')
+    writers = []
+    try:
+        for n in range(4):
+            home = group(f'writer-{n}')
+            args = launch(shared, f'HOME={home}', f'TMPDIR={home}', f'SHARE_TEST_WRITER={n}',
+                          f'SHARE_TEST_BARRIER={barrier}', 'SWIFT_BACKTRACE=enable=yes,interactive=no')
+            with (tmp / f'writer-{n}.stderr').open('w') as err:
+                writers.append(subprocess.Popen(args, stdout=err, stderr=err))
+        codes = [proc.wait(timeout=60) for proc in writers]
+    finally:
+        for proc in writers:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+    if any(codes):
+        details = {n: (tmp / f'writer-{n}.stderr').read_text(errors='replace')[-2400:]
+                   for n, code in enumerate(codes) if code}
+        raise AssertionError(f'ShareDirect concurrent writer exits={codes}; stderr={details}')
+    subprocess.run(launch(shared), check=True, timeout=60)
+    restart = group('restart')
+    for phase in ['stage','fail','ack','recover']:
+        subprocess.run(launch(restart, 'SHARE_RESTART='+phase), check=True, timeout=60)
+    print('PASS: restart before finish, failure restart, exact draft ACK, no replay or cross-chat injection')
     # The two existing tests read shipping sources via #filePath. Only adapt
     # Apple's xcrun launcher, not their assertions, in the temporary tree.
     if linux:
         import shutil
-        for phase in ['stage','fail','ack','recover']:
-            subprocess.run(run+['SHARE_RESTART='+phase,dest+'/tests'],check=True)
-        print('PASS: restart before finish, failure restart, exact draft ACK, no replay or cross-chat injection')
         for rel in ['Shared/ShareCoordinator.swift','Shared/SharedContainerStore.swift','Shared/PendingShare.swift','Shared/DeepLinkRouter.swift',
                     'Shared/ShareFeedbackToast.swift','MinisApp.swift','Agent/Chat/ChatLifecycleSupport.swift',
                     'ShareExtension/Info.plist','ShareExtension/ShareViewModel.swift','ShareExtension/ShareViewController.swift',
