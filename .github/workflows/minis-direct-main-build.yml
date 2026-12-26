@@ -48,6 +48,7 @@ jobs:
           xcrun swiftc -parse-as-library -D ENGINEERING_POLICY_TEST src/ios/Views/Settings/ToolsSettingsView.swift "$tests/EngineeringPolicyTests.swift" -o "$RUNNER_TEMP/engineering"
           "$RUNNER_TEMP/engineering"
           python3 -B scripts/test_package_trollstore_ipa.py
+          python3 -B scripts/test_ios_sdk_conditions.py
       - name: Prepare native dependencies on disposable runner
         run: |
           set -euo pipefail
