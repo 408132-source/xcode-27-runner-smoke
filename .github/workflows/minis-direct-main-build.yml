@@ -44,6 +44,7 @@ jobs:
           python3 "$tests/check_direct_ui.py"
           python3 -B "$tests/check_rootless_control.py"
           node "$tests/GitHubCompatibility.test.js"
+          python3 -B scripts/test_patch_ish_uname.py
           xcrun swiftc -parse-as-library -D ENGINEERING_POLICY_TEST src/ios/Views/Settings/ToolsSettingsView.swift "$tests/EngineeringPolicyTests.swift" -o "$RUNNER_TEMP/engineering"
           "$RUNNER_TEMP/engineering"
           python3 -B scripts/test_package_trollstore_ipa.py
@@ -76,6 +77,8 @@ jobs:
           command -v llvm-ar
           python3 -B deps/aot/tools/test_verify_direct.py
           python3 -B deps/aot/tools/test_build_aot.py
+      - name: Apply pinned, bounds-checked iSH host uname fix
+        run: python3 -B scripts/patch_ish_uname.py --apply
       - name: Build iSH and record the two bundled shell images
         run: |
           set -euo pipefail

@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from minis_bundle_contract import TARGETS, check_source_groups, validate_app
+import patch_ish_uname
 
 MODES = {'release-aot': ('Release', 'release', 'false'), 'debug-jit': ('Debug', 'debug', 'true')}
 ISH = '8a61cd5d3a6e226d6a56cfd556123b8658225f69'
@@ -15,6 +16,7 @@ IMAGES = {
     'musl_1.2.5-r8': ('384940f9110e809da953d6fbabcb31d297c217b5', '/lib/ld-musl-aarch64.so.1'),
 }
 LIBS = ['libish.a', 'libish_emu.a', 'libfakefs.a', 'libish_aot.a']
+HOST_UNAME = Path('deps/ish/kernel/uname.c')
 
 
 def require(test, message):
@@ -161,10 +163,15 @@ def common(mode):
     revision = run('git', 'rev-parse', 'HEAD')
     require(revision == os.environ['GITHUB_SHA'] and run('git', '-C', 'deps/ish', 'rev-parse', 'HEAD') == ISH,
             'source revision changed')
-    require(not run('git', 'diff', '--name-only', 'HEAD', '--', 'deps/ish', 'src/ios/Agent', 'deps/aot/tools'),
-            'tracked build inputs changed')
+    # The pinned iSH submodule has one explicit, reviewable host-name bounds fix.
+    # Accept no other dirty input and bind the actual patched bytes into receipts.
+    uname_sha = patch_ish_uname.validate(HOST_UNAME)
+    outer = run('git', 'diff', '--name-only', 'HEAD', '--', 'deps/ish', 'src/ios/Agent', 'deps/aot/tools').splitlines()
+    nested = run('git', '-C', 'deps/ish', 'diff', '--name-only', 'HEAD').splitlines()
+    require(outer == ['deps/ish'] and nested == [str(HOST_UNAME).removeprefix('deps/ish/')],
+            'unexpected tracked build input change')
     group = check_source_groups(ROOT / 'src/ios')
-    return dict(source_app_group=group, revision=revision, ish=ISH, mode=mode, configuration=config, buildtype=build, jit_emit=emit,
+    return dict(source_app_group=group, revision=revision, ish=ISH, uname_patch_sha256=uname_sha, mode=mode, configuration=config, buildtype=build, jit_emit=emit,
                 sdk=run('xcrun', '--sdk', 'iphoneos', '--show-sdk-version'), xcode=run('xcodebuild', '-version'))
 
 
@@ -261,7 +268,7 @@ def linked_vdso(blob, sections, linkmap, receipt):
 
 
 def inputs():
-    paths = [Path('deps/libs')/n for n in LIBS] + [VDSO, VDSO_COPY, Path('deps/resources/alpine-rootfs.zip'),
+    paths = [Path('deps/libs')/n for n in LIBS] + [VDSO, VDSO_COPY, HOST_UNAME, Path('deps/resources/alpine-rootfs.zip'),
              Path('deps/ish/build-ios/compile_commands.json')] + sorted(Path('deps/aot').glob('aot_*.S'))
     require(all(p.is_file() and p.stat().st_size for p in paths), 'missing build input')
     return {str(p): digest(p) for p in paths}
