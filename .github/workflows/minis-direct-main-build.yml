@@ -10,13 +10,13 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: '1'
   GOTOOLCHAIN: go1.25.5
   GOEXPERIMENT: nojsonv2
-  DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
 jobs:
   apple:
     if: github.repository == '408132-source/xcode-27-runner-smoke' && github.ref == 'refs/heads/minis-direct-main-jit-r1'
     name: release-aot-trollstore-unsigned-ipa
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 360
     env:
       MODE: release-aot
@@ -34,8 +34,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(uname -m)" = arm64
-          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 27.1
-          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 26.5
+          test "$(xcodebuild -version | head -1)" = 'Xcode 26.6'
           cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
           tests=src/ios/MinisTests/Standalone
           python3 "$tests/check_chat_access.py"
