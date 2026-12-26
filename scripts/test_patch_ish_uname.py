@@ -52,9 +52,9 @@ class UnamePatchTests(unittest.TestCase):
                 if args[:3] == ('git', 'diff', '--name-only'):
                     return 'deps/ish'
                 if args == ('xcrun', '--sdk', 'iphoneos', '--show-sdk-version'):
-                    return '27.1'
+                    return '26.5'
                 if args == ('xcodebuild', '-version'):
-                    return 'Xcode 27.1'
+                    return 'Xcode 26.6'
                 return real_run(*args, cwd=cwd)
 
             env = {'MODE': 'release-aot', 'CONFIGURATION': 'Release',

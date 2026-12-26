@@ -84,6 +84,7 @@ def validate(evidence: Path):
 def package(evidence: Path, commit: str):
     require(len(commit) == 40 and all(c in '0123456789abcdef' for c in commit), 'invalid source commit')
     report, source, metadata = validate(evidence)
+    require(report.get('revision') == commit, 'source revision mismatch')
     output = evidence / OUTPUT
     receipt = evidence / 'trollstore.json'
     require(not output.exists() and not output.is_symlink(), 'IPA output already exists')

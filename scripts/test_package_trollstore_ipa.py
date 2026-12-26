@@ -33,7 +33,7 @@ class PackageTests(unittest.TestCase):
                 zf.writestr(name, ('fixture-%03d' % i).encode())
         raw = source.read_bytes()
         report = {
-            'mode': 'release-aot', 'status': 'UNSIGNED_STATIC_ONLY',
+            'revision': COMMIT, 'mode': 'release-aot', 'status': 'UNSIGNED_STATIC_ONLY',
             'configuration': 'Release', 'buildtype': 'release', 'jit_emit': False,
             'signing_allowed': False, 'device_runtime': 'NOT_RUN',
             'targets': {x: {} for x in p.TARGETS.values()},
@@ -127,6 +127,20 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.package(self.evidence, COMMIT)
         self.assertEqual(output.read_bytes(), b'existing')
+
+    def test_rejects_missing_or_stale_revision(self):
+        for revision in (None, 'f' * 40):
+            with self.subTest(revision=revision):
+                report, _ = self.make_archive(self.names)
+                if revision is None:
+                    del report['revision']
+                else:
+                    report['revision'] = revision
+                (self.evidence / 'app.json').write_text(json.dumps(report))
+                with self.assertRaisesRegex(ValueError, 'source revision mismatch'):
+                    p.package(self.evidence, COMMIT)
+                for name in (p.OUTPUT, 'trollstore.json'):
+                    self.assertFalse((self.evidence / name).exists())
 
     def test_rejects_invalid_commit(self):
         with self.assertRaises(ValueError):

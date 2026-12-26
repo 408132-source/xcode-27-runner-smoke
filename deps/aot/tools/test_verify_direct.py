@@ -93,17 +93,56 @@ vdso_data:
                     (cls.storyboard/'View.nib').write_bytes(b'fixture only')
             (folder/'Info.plist').write_bytes(plistlib.dumps(plist))
             args=['ld64.lld','-arch','arm64','-platform_version','ios','16.2' if minimum==0x100200 else '16.0',
-                  '27.1','-no_adhoc_codesign','-o',folder/exe,main]
+                  '26.5','-no_adhoc_codesign','-o',folder/exe,main]
             if path=='.':
                 args += ['-force_load', cls.archive, '-force_load', cls.libish, '-map', cls.base/'map.txt']
             sp.run(args,check=True)
         cls.map=(cls.base/'map.txt').read_text()
         root=cls.bundle/'alpine-rootfs.zip'
         root.write_bytes(b'fixture only')
-        cls.report = {'images': cls.images,
+        cls.report = {'sdk': '26.5', 'images': cls.images,
                       'vdso': v.vdso_receipt(cls.guest, cls.copied, cls.libish),
                       'inputs': {'deps/resources/alpine-rootfs.zip': v.digest(root),
                                  str(v.VDSO): v.digest(cls.guest), str(v.VDSO_COPY): v.digest(cls.copied)}}
+
+    def test_sdk_and_deployment(self):
+        targets = v.check_bundle(self.bundle, self.report, self.map)
+        for path, (exe, _, minimum, _) in v.TARGETS.items():
+            self.assertEqual(targets[exe]['version'], (2, minimum, 0x1a0500))
+            binary = self.bundle/path/exe
+            original = binary.read_bytes()
+            # Mutate only LC_BUILD_VERSION on one fixture at a time.
+            start = 32
+            for _ in range(struct.unpack_from('<I', original, 16)[0]):
+                cmd, size = struct.unpack_from('<II', original, start)
+                if cmd == 0x32:
+                    break
+                start += size
+            self.assertEqual(cmd, 0x32)
+            try:
+                for field, value in [(12, minimum + 0x100), (16, 0x1b0100)]:
+                    changed = bytearray(original)
+                    struct.pack_into('<I', changed, start + field, value)
+                    binary.write_bytes(changed)
+                    with self.subTest(exe=exe, field=field), self.assertRaisesRegex(ValueError, 'deployment/SDK drift: '+exe):
+                        v.check_bundle(self.bundle, self.report, self.map)
+            finally:
+                binary.write_bytes(original)
+        for sdk, reason in [(None, 'unsupported SDK'), ('26.6', 'unsupported SDK'), ('27.1', 'deployment/SDK drift')]:
+            report = dict(self.report, sdk=sdk)
+            if sdk is None:
+                del report['sdk']
+            with self.subTest(sdk=sdk), self.assertRaisesRegex(ValueError, reason):
+                v.check_bundle(self.bundle, report, self.map)
+
+    def test_runtime_link_symbol(self):
+        row, = [s for s in self.map.splitlines() if s.rstrip().endswith(' _jit_describe')]
+        for replacement in [row+'_other', row+'\n'+row, '# Dead Stripped Symbols:\n'+row]:
+            text = self.map.replace(row, replacement)
+            if replacement.startswith('#'):
+                text = self.map.replace(row, '') + '\n' + replacement
+            with self.subTest(row=replacement), self.assertRaisesRegex(ValueError, 'runtime in link map'):
+                v.check_map(text, self.images)
 
     def test_mode(self):
         for mode, values in v.MODES.items():

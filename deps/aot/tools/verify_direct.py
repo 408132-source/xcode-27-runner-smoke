@@ -349,7 +349,8 @@ def check_map(text, images):
                           + re.escape(image['symbol']) + r'[ \t]*$', live, re.M)
         require(len(rows) == 1 and int(rows[0][1]) == owner, 'missing or misattributed AOT symbol: '+member)
         addresses[image['symbol']] = int(rows[0][0], 16)
-    require('aot_none.o' not in live and '_jit_describe' in live, 'stub or missing runtime in link map')
+    runtime = re.findall(r'^0x[0-9a-fA-F]+[ \t]+0x[0-9a-fA-F]+[ \t]+\[[ \t]*[0-9]+\][ \t]+_jit_describe[ \t]*$', live, re.M)
+    require('aot_none.o' not in live and len(runtime) == 1, 'stub or missing/ambiguous runtime in link map')
     return addresses
 
 
@@ -371,13 +372,17 @@ def linked_images(blob, sections, linkmap, images):
 
 
 def check_bundle(app, report, linkmap):
+    # Match the SDK recorded by xcrun at both stages, not the deployment
+    # target. Only the two explicitly supported build SDKs are accepted.
+    sdk = {'26.5': 0x1a0500, '27.1': 0x1b0100}.get(report.get('sdk'))
+    require(sdk is not None, 'missing or unsupported SDK receipt')
     metadata = validate_app(app)
     receipts = {}
     for path, (exe, suffix, minimum, _) in TARGETS.items():
         binary = app/path/exe
         blob = binary.read_bytes()
         version, sections = macho(blob)
-        require(version == (2, minimum, 0x1b0100), 'deployment/SDK drift: '+exe+' '+str(version))
+        require(version == (2, minimum, sdk), 'deployment/SDK drift: '+exe+' '+str(version))
         section(blob, sections, (b'__TEXT', b'__text'))
         entry = dict(id=metadata['bundle_id'] + suffix, version=version,
                      bundle_version=metadata['version'], build=metadata['build'],
