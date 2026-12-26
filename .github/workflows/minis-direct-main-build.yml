@@ -1,4 +1,4 @@
-name: Minis official-main direct build (AOT and JIT)
+name: Minis RC3 Release AOT unsigned IPA for TrollStore
 
 on:
   workflow_dispatch:
@@ -15,27 +15,14 @@ env:
 jobs:
   apple:
     if: github.repository == '408132-source/xcode-27-runner-smoke' && github.ref == 'refs/heads/minis-direct-main-jit-r1'
-    name: ${{ matrix.mode }}
+    name: release-aot-trollstore-unsigned-ipa
     runs-on: xcode-27
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - mode: release-aot
-            configuration: Release
-            build: release
-            emit: 'false'
-          - mode: debug-jit
-            configuration: Debug
-            build: debug
-            emit: 'true'
     env:
-      MODE: ${{ matrix.mode }}
-      CONFIGURATION: ${{ matrix.configuration }}
-      BUILD_TYPE: ${{ matrix.build }}
-      MINIS_JIT_EMIT: ${{ matrix.emit }}
+      MODE: release-aot
+      CONFIGURATION: Release
+      BUILD_TYPE: release
+      MINIS_JIT_EMIT: 'false'
     steps:
       - name: Checkout direct tree without persisted credentials
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -59,6 +46,7 @@ jobs:
           node "$tests/GitHubCompatibility.test.js"
           xcrun swiftc -parse-as-library -D ENGINEERING_POLICY_TEST src/ios/Views/Settings/ToolsSettingsView.swift "$tests/EngineeringPolicyTests.swift" -o "$RUNNER_TEMP/engineering"
           "$RUNNER_TEMP/engineering"
+          python3 -B scripts/test_package_trollstore_ipa.py
       - name: Prepare native dependencies on disposable runner
         run: |
           set -euo pipefail
@@ -112,10 +100,20 @@ jobs:
             LD_GENERATE_MAP_FILE=YES 'LD_MAP_FILE_PATH=$(TARGET_TEMP_DIR)/$(PRODUCT_NAME)-LinkMap.txt' \
             -derivedDataPath "$RUNNER_TEMP/DD" build
           python3 -B deps/aot/tools/verify_direct.py app "$MODE" "$RUNNER_TEMP/evidence" "$out/Minis.app" "$RUNNER_TEMP/DD"
-      - name: Upload only validated app archive and receipts
+      - name: Package verified Release AOT archive for TrollStore trial
+        run: |
+          set -euo pipefail
+          python3 -B scripts/package_trollstore_ipa.py \
+            --evidence "$RUNNER_TEMP/evidence" \
+            --commit "$GITHUB_SHA"
+      - name: Upload unsigned IPA candidate and validation receipts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: minis-${{ matrix.mode }}-unsigned
-          path: ${{ runner.temp }}/evidence/
+          name: minis-1.16-rc3-trollstore-unsigned
+          path: |
+            ${{ runner.temp }}/evidence/Minis-1.16-RC3-TrollStore-unsigned.ipa
+            ${{ runner.temp }}/evidence/app.json
+            ${{ runner.temp }}/evidence/libs.json
+            ${{ runner.temp }}/evidence/trollstore.json
           if-no-files-found: error
           retention-days: 3
